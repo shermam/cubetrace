@@ -19,6 +19,7 @@ class SoakReportTest {
             worstBatteryCelsius = 41.5,
             encoderMs = Reading(20.0, 30.0),
             sensorToOutputMs = Reading(60.0, 80.0),
+            light = Light(short = false, limitedShare = 0.2, exposureMs = 8.23, iso = 1000),
             checkedFrames = 54_000,
             worstDifferenceMs = 0.004,
         )
@@ -26,8 +27,8 @@ class SoakReportTest {
     @Test
     fun aGoodSoakPasses() {
         assertEquals(
-            List(6) { Verdict.PASS },
-            listOf(good.completion, good.duration, good.thermal, good.drops, good.latency, good.times),
+            List(7) { Verdict.PASS },
+            listOf(good.completion, good.duration, good.thermal, good.drops, good.latency, good.lightVerdict, good.times),
         )
         assertEquals(
             "PASS dropped: 215 of 216215 frames, 0.099 % (under 0.1 %); 0 of them after the last frame",
@@ -43,6 +44,16 @@ class SoakReportTest {
         assertEquals(Verdict.CHECK, good.copy(seconds = 600).duration)
         assertEquals(Verdict.FAIL, good.copy(error = "No frame has come").completion)
         assertEquals(Verdict.CHECK, good.copy(checkedFrames = 0).times)
+    }
+
+    @Test
+    fun aDarkSceneIsSaid() {
+        val dark = good.copy(light = Light(short = true, limitedShare = 1.0, exposureMs = 8.234, iso = 1600))
+        assertEquals(
+            "CHECK light: the auto-exposure was at its limit (8.23 ms, ISO 1600): more light, or expect noise",
+            dark.lines().single { "light:" in it },
+        )
+        assertEquals(Verdict.CHECK, good.copy(light = null).lightVerdict)
     }
 
     @Test

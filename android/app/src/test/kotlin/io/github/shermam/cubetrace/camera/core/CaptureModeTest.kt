@@ -21,6 +21,7 @@ class CaptureModeTest {
         assertEquals(listOf(true, true), modes.map { it.highSpeed })
         assertEquals(12_000_000, modes[0].bitRate)
         assertEquals(listOf(4, 8), modes.map { it.burst })
+        assertEquals(List(2) { EncoderChoice(hevc = true, mbps = 12) }, modes.map(EncoderChoice::default))
     }
 
     @Test
@@ -39,6 +40,8 @@ class CaptureModeTest {
         val slow = EncoderListing("avc.slow", hevc = false, hardware = true, listsRate = false)
         val hevc = EncoderListing("hevc.hw", hevc = true, hardware = true, listsRate = true)
         assertEquals(listOf(hevc, avc, slow), encoderOrder(listOf(soft, slow, avc, hevc)))
+        // H.264 chosen: it goes first, and HEVC is only what is left.
+        assertEquals(listOf(avc, slow, hevc), encoderOrder(listOf(soft, slow, avc, hevc), preferHevc = false))
         assertEquals(listOf(avc), encoderOrder(listOf(hevc.copy(listsRate = false), avc)))
         assertEquals(emptyList<EncoderListing>(), encoderOrder(listOf(soft)))
         assertEquals(listOf(avc), encoderOrder(listOf(hevc.copy(hardware = false), avc)))

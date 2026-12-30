@@ -2,6 +2,7 @@ package io.github.shermam.cubetrace.camera
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.hardware.camera2.CameraManager
@@ -17,8 +18,13 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import io.github.shermam.cubetrace.camera.core.CaptureMode
+import io.github.shermam.cubetrace.camera.core.EncoderChoice
+import io.github.shermam.cubetrace.camera.core.LockControl
 import io.github.shermam.cubetrace.camera.core.Reading
 import io.github.shermam.cubetrace.camera.core.SoakReport
 import io.github.shermam.cubetrace.camera.core.SoakRow
@@ -31,7 +37,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     private lateinit var preview: SurfaceView
     private lateinit var status: TextView
     private lateinit var modeButton: Button
+    private lateinit var lockButton: Button
     private lateinit var recordButton: Button
+    private lateinit var settings: Settings
     private lateinit var orientation: OrientationEventListener
 
     private var camera: RearCamera? = null
@@ -56,6 +64,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         super.onCreate(savedInstanceState)
         // A soak is half an hour without a touch, and a dark screen ends it.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        settings = Settings(this)
         buildViews()
         orientation =
             object : OrientationEventListener(this) {
@@ -109,7 +118,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         val wanted = started && granted() && !broken
         val running = engine
         when {
-            running != null && (!wanted || running.mode != mode) -> running.close()
+            running != null && (!wanted || running.mode != mode || running.choice != choice(running.mode)) -> running.close()
             running == null && wanted && surfaceReady -> open()
         }
         showButtons()
@@ -129,7 +138,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         }
         mode = chosen
         try {
-            engine = CaptureEngine(this, rear, chosen, this).also(::attach)
+            engine = CaptureEngine(this, rear, chosen, choice(chosen), this).also(::attach)
             status.text = "${chosen.label}: opening the camera"
         } catch (e: RuntimeException) {
             onError("The capture does not start: ${e.message}")
@@ -148,6 +157,73 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         Trace.i("mode change: ${before?.label} to ${mode?.label}")
         broken = false
         reconcile()
+    }
+
+    private fun choice(mode: CaptureMode) = settings.encoder(mode)
+
+    /** The encoder's format, for every mode, and this mode's bitrate; a change opens the camera again. */
+    private fun chooseEncoder() {
+        val mode = mode ?: return
+        val now = choice(mode)
+        val formats = radios(listOf("HEVC", "H.264"), if (now.hevc) 0 else 1)
+        val rates = radios(EncoderChoice.MBPS.map { "$it Mbps" }, EncoderChoice.MBPS.indexOf(now.mbps))
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val form =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(pad, pad, pad, 0)
+                addView(TextView(context).apply { setText(R.string.encoder_format) })
+                addView(formats)
+                addView(TextView(context).apply { text = getString(R.string.encoder_bitrate, mode.label) })
+                addView(rates)
+            }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.encoder)
+            .setView(ScrollView(this).apply { addView(form) })
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val mbps = EncoderChoice.MBPS.getOrElse(rates.checkedRadioButtonId) { now.mbps }
+                val chosen = EncoderChoice(hevc = formats.checkedRadioButtonId == 0, mbps = mbps)
+                if (chosen != now && engine?.recording != true) {
+                    Trace.i("${mode.label}: encoder setting $now to $chosen")
+                    settings.setEncoder(mode, chosen)
+                    broken = false
+                    reconcile()
+                }
+            }.show()
+    }
+
+    /** Radio buttons whose ids are their places in [labels]. */
+    private fun radios(labels: List<String>, checked: Int) =
+        RadioGroup(this).apply {
+            labels.forEachIndexed { index, label ->
+                addView(
+                    RadioButton(context).apply {
+                        id = index
+                        text = label
+                    },
+                )
+            }
+            if (checked >= 0) check(checked)
+        }
+
+    private fun toggleLock() {
+        val engine = engine ?: return
+        engine.setLocked(!engine.lockStage.locked)
+    }
+
+    override fun onLock(stage: LockControl.Stage) {
+        if (engine?.recording != true) {
+            status.text = "${mode?.label}: " +
+                when (stage) {
+                    LockControl.Stage.UNLOCKED -> "focus, exposure and white balance in auto"
+                    LockControl.Stage.MANUAL -> "locked, with manual focus"
+                    LockControl.Stage.HELD -> "locked, the autofocus held"
+                    LockControl.Stage.NOT_HELD -> "the camera does NOT hold its focus"
+                    else -> "locking"
+                }
+        }
+        showButtons()
     }
 
     private fun toggleRecording() {
@@ -180,6 +256,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
                 "thermal ${thermalName(row.thermal)}, battery ${row.batteryPercent ?: "–"} %, " +
                     "${number(row.batteryCelsius, 1)} °C",
                 "read back ${row.readBacks}/s, ${reading(row.readBackMs)}",
+                "focus ${number(row.readings?.focusDioptres, 2)} dioptres, " +
+                    "${number(row.readings?.exposureMs, 2)} ms, ISO ${row.readings?.iso ?: "–"}, " +
+                    if (engine?.lockStage?.locked == true) "locked" else "auto",
                 "motion ${number(row.picture?.motionMean, 2)}, sharpness ${number(row.picture?.sharpness, 0)}",
             ).joinToString("\n")
     }
@@ -229,6 +308,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
             )
         }
         recordButton.isEnabled = !granted() || (ready && !broken && !(stopping && recording))
+        val stage = engine?.lockStage ?: LockControl.Stage.UNLOCKED
+        lockButton.setText(
+            when {
+                !stage.locked -> R.string.lock
+                stage.settled -> R.string.unlock
+                else -> R.string.locking
+            },
+        )
+        lockButton.isEnabled = ready && !broken
         modeButton.text = mode?.label.orEmpty()
         modeButton.isEnabled = granted() && !recording
         modeButton.visibility = if (mode == null) View.INVISIBLE else View.VISIBLE
@@ -249,12 +337,21 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
                 setPadding(pad, pad, pad, pad)
                 textSize = 14f
             }
-        modeButton = Button(this).apply { setOnClickListener { nextMode() } }
+        modeButton =
+            Button(this).apply {
+                setOnClickListener { nextMode() }
+                setOnLongClickListener {
+                    chooseEncoder()
+                    true
+                }
+            }
+        lockButton = Button(this).apply { setOnClickListener { toggleLock() } }
         recordButton = Button(this).apply { setOnClickListener { toggleRecording() } }
         val buttons =
             LinearLayout(this).apply {
                 gravity = Gravity.CENTER
                 addView(modeButton)
+                addView(lockButton)
                 addView(recordButton)
             }
         val overlay =

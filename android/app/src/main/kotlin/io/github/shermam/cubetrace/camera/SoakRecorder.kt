@@ -9,8 +9,10 @@ import io.github.shermam.cubetrace.camera.core.AppBuild
 import io.github.shermam.cubetrace.camera.core.CaptureMode
 import io.github.shermam.cubetrace.camera.core.FrameMatcher
 import io.github.shermam.cubetrace.camera.core.GapDetector
+import io.github.shermam.cubetrace.camera.core.LightMeter
 import io.github.shermam.cubetrace.camera.core.PictureMetrics
 import io.github.shermam.cubetrace.camera.core.RateMeter
+import io.github.shermam.cubetrace.camera.core.Readings3A
 import io.github.shermam.cubetrace.camera.core.Samples
 import io.github.shermam.cubetrace.camera.core.SoakReport
 import io.github.shermam.cubetrace.camera.core.SoakRow
@@ -99,6 +101,9 @@ class SoakRecorder(
     private var changedSum = 0.0
     private var sharpnessSum = 0.0
     private var lost = 0L
+    private var readings: Readings3A? = null
+    private val light = LightMeter(mode.intervalNs)
+    private var writeMaxMs: Double? = null
 
     // The meter's.
     private val encodedGaps = GapDetector(mode.intervalNs)
@@ -133,9 +138,13 @@ class SoakRecorder(
     }
 
     /** A measured capture result, which stands for [frames] frames, itself the last. */
-    fun onResult(timestampNs: Long, arrivalNs: Long, frames: Int) {
+    fun onResult(timestampNs: Long, arrivalNs: Long, frames: Int, readings: Readings3A) {
         synchronized(lock) {
             matcher.addResult(timestampNs, arrivalNs)
+            // After Stop a result only serves the last frames' times.
+            if (stopping.get()) return
+            this.readings = readings
+            light.add(readings.exposureMs, readings.iso)
             sensorGaps.add(timestampNs, frames)
             sensorRate.add(timestampNs, frames)
             val last = lastOutputPtsUs
@@ -226,7 +235,9 @@ class SoakRecorder(
                 }
             open.muxer.writeSampleData(open.track, ByteBuffer.wrap(sample.data), info)
             open.written += 1
+            val wroteMs = (SystemClock.elapsedRealtimeNanos() - sample.outputNs) / 1e6
             synchronized(lock) {
+                writeMaxMs = maxOf(writeMaxMs ?: 0.0, wroteMs)
                 pending += Encoded(open, sample.ptsUs, sample.key, sample.outputNs)
             }
         } catch (e: Exception) {
@@ -327,10 +338,14 @@ class SoakRecorder(
                         } else {
                             PictureMetrics(motionSum / pictures, changedSum / pictures, sharpnessSum / pictures)
                         },
+                    readings = readings,
+                    writeMaxMs = writeMaxMs,
                 )
             sensorBefore = sensorGaps.frames
             sensorDroppedBefore = sensorGaps.dropped
             queueMax = null
+            readings = null
+            writeMaxMs = null
             readBack.clear()
             motionSum = 0.0
             changedSum = 0.0
@@ -430,6 +445,7 @@ class SoakRecorder(
                 worstBatteryCelsius = worstCelsius,
                 encoderMs = allEncoder.read(),
                 sensorToOutputMs = allSensor.read(),
+                light = synchronized(lock) { light.read() },
                 checkedFrames = checked,
                 worstDifferenceMs = worstDifferenceNs / 1e6,
             )

@@ -22,6 +22,8 @@ import android.view.Surface
 import io.github.shermam.cubetrace.camera.core.BurstResults
 import io.github.shermam.cubetrace.camera.core.CaptureMode
 import io.github.shermam.cubetrace.camera.core.FpsRange
+import io.github.shermam.cubetrace.camera.core.LockControl
+import io.github.shermam.cubetrace.camera.core.Readings3A
 import io.github.shermam.cubetrace.camera.core.SizeListing
 import io.github.shermam.cubetrace.camera.core.captureModes
 import io.github.shermam.cubetrace.camera.core.decimal
@@ -107,15 +109,18 @@ class CameraSession(
         fun onStreaming()
 
         /**
-         * A measured result: its `SENSOR_TIMESTAMP`, when it came, both ns, and how
-         * many frames it stands for, itself the last.
+         * A measured result: its `SENSOR_TIMESTAMP`, when it came, both ns, how many frames it stands
+         * for, itself the last, and what it says of the 3A.
          */
-        fun onResult(timestampNs: Long, arrivalNs: Long, frames: Int)
+        fun onResult(timestampNs: Long, arrivalNs: Long, frames: Int, readings: Readings3A)
+
+        /** The lock went a step further, or back. */
+        fun onLock(stage: LockControl.Stage)
 
         /** The camera lost a frame, or a part of one. */
         fun onLostFrame(what: String)
 
-        /** What the 3A do, now and then. */
+        /** What the 3A do, now and then, and what the lock does. */
         fun onExposure(description: String)
 
         /** The camera is of no more use. */
@@ -127,6 +132,9 @@ class CameraSession(
 
     private val worker = Worker("camera", Process.THREAD_PRIORITY_URGENT_DISPLAY)
     private var device: CameraDevice? = null
+    private var session: CameraCaptureSession? = null
+    private val lock = LockControl()
+    private var exposureSaidNs: Long? = null
     private var closing = false
 
     @SuppressLint("MissingPermission") // MainActivity has the permission before it makes an engine.
@@ -138,6 +146,17 @@ class CameraSession(
                 fail("The camera does not open: ${e.message}")
                 closed()
             }
+        }
+    }
+
+    /** Locks the focus, the exposure and the white balance, or puts them back in auto. */
+    fun setLocked(locked: Boolean) {
+        worker.post {
+            if (closing || session == null) return@post
+            val nowNs = SystemClock.elapsedRealtimeNanos()
+            follow(if (locked) lock.lock(nowNs) else lock.unlock(nowNs))
+            // What an unlock does shows in the results of a second later, past those on their way.
+            if (!locked) exposureSaidNs = nowNs - EXPOSURE_EVERY_NS + 1_000_000_000L
         }
     }
 
@@ -197,7 +216,8 @@ class CameraSession(
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
                     if (closing) return
-                    if (stream(device, session)) listener.onStreaming()
+                    this@CameraSession.session = session
+                    if (send(LockControl.Send.Auto, first = true)) listener.onStreaming()
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
@@ -222,7 +242,7 @@ class CameraSession(
 
     private fun builder(device: CameraDevice): CaptureRequest.Builder =
         device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
-            // The 3A in auto, all that a high-speed session promises.
+            // The 3A in auto, all that a high-speed session promises; the lock changes some (request).
             set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
             set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
             set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
@@ -235,29 +255,58 @@ class CameraSession(
             )
         }
 
-    /** Starts the frames, into both surfaces, until the camera closes. */
-    private fun stream(device: CameraDevice, session: CameraCaptureSession): Boolean {
+    /** Does what the lock's control says. */
+    private fun follow(step: LockControl.Step) {
+        if (step == LockControl.Step()) return
+        step.say?.let(listener::onExposure)
+        step.send?.let { send(it) }
+        listener.onLock(lock.stage)
+    }
+
+    /**
+     * Sends the frames' requests, into both surfaces, until others or the camera's closing: a repeating
+     * burst, after one burst with the autofocus's trigger where [what] has one. False when refused.
+     */
+    private fun send(what: LockControl.Send, first: Boolean = false): Boolean {
+        val device = device ?: return false
+        val session = session ?: return false
         try {
-            val request =
-                builder(device)
-                    .apply {
-                        addTarget(preview)
-                        addTarget(encoder)
-                    }.build()
-            val callback = FrameCallback()
+            val trigger =
+                when (what) {
+                    LockControl.Send.Auto -> CameraMetadata.CONTROL_AF_TRIGGER_CANCEL.takeUnless { first }
+                    LockControl.Send.Trigger -> CameraMetadata.CONTROL_AF_TRIGGER_START
+                    is LockControl.Send.Manual -> null
+                }
+            if (trigger != null) {
+                val once = request(device, what).apply { set(CaptureRequest.CONTROL_AF_TRIGGER, trigger) }.build()
+                if (session is CameraConstrainedHighSpeedCaptureSession) {
+                    session.captureBurstRequests(
+                        session.createHighSpeedRequestList(once),
+                        worker.executor,
+                        FrameCallback(),
+                    )
+                } else {
+                    session.captureSingleRequest(once, worker.executor, FrameCallback())
+                }
+            }
+            val repeating = request(device, what).build()
             if (session is CameraConstrainedHighSpeedCaptureSession) {
                 session.setRepeatingBurstRequests(
-                    session.createHighSpeedRequestList(request),
+                    session.createHighSpeedRequestList(repeating),
                     worker.executor,
-                    callback,
+                    FrameCallback(),
                 )
             } else {
-                session.setSingleRepeatingRequest(request, worker.executor, callback)
+                session.setSingleRepeatingRequest(repeating, worker.executor, FrameCallback())
             }
             return true
-        } catch (e: CameraAccessException) {
-            fail("The camera refuses the frames of ${mode.label}: ${e.message}")
         } catch (e: IllegalArgumentException) {
+            if (what is LockControl.Send.Manual) {
+                follow(lock.refused(e.message, SystemClock.elapsedRealtimeNanos()))
+            } else {
+                fail("The camera refuses the frames of ${mode.label}: ${e.message}")
+            }
+        } catch (e: CameraAccessException) {
             fail("The camera refuses the frames of ${mode.label}: ${e.message}")
         } catch (e: IllegalStateException) {
             fail("The camera's session is gone: ${e.message}")
@@ -265,8 +314,22 @@ class CameraSession(
         return false
     }
 
+    private fun request(device: CameraDevice, what: LockControl.Send): CaptureRequest.Builder =
+        builder(device).apply {
+            addTarget(preview)
+            addTarget(encoder)
+            if (what != LockControl.Send.Auto) {
+                set(CaptureRequest.CONTROL_AE_LOCK, true)
+                set(CaptureRequest.CONTROL_AWB_LOCK, true)
+            }
+            if (what is LockControl.Send.Manual) {
+                set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+                set(CaptureRequest.LENS_FOCUS_DISTANCE, what.dioptres.toFloat())
+            }
+        }
+
+    /** One per request list: the results of a list come in their own order. */
     private inner class FrameCallback : CameraCaptureSession.CaptureCallback() {
-        private var exposureSaidNs: Long? = null
         private val bursts = BurstResults(mode.burst)
 
         override fun onCaptureCompleted(
@@ -278,9 +341,14 @@ class CameraSession(
             val frames = bursts.next(result.frameNumber)
             if (frames == 0) return
             val timestampNs = result[CaptureResult.SENSOR_TIMESTAMP] ?: return
-            listener.onResult(timestampNs, arrivalNs, frames)
+            val readings = read(result)
+            listener.onResult(timestampNs, arrivalNs, frames, readings)
+            if (closing) return
+            val before = lock.stage
+            follow(lock.onResult(readings, arrivalNs))
+            val settled = lock.stage != before && lock.stage.settled
             val said = exposureSaidNs
-            if (said == null || arrivalNs - said >= EXPOSURE_EVERY_NS) {
+            if (settled || said == null || arrivalNs - said >= EXPOSURE_EVERY_NS) {
                 exposureSaidNs = arrivalNs
                 listener.onExposure(describe(result))
             }
@@ -303,6 +371,17 @@ class CameraSession(
             listener.onLostFrame("a buffer of the ${if (target == encoder) "encoder" else "preview"} was lost")
         }
     }
+
+    private fun read(result: CaptureResult) =
+        Readings3A(
+            exposureMs = result[CaptureResult.SENSOR_EXPOSURE_TIME]?.let { it / 1e6 },
+            iso = result[CaptureResult.SENSOR_SENSITIVITY],
+            focusDioptres = result[CaptureResult.LENS_FOCUS_DISTANCE]?.toDouble(),
+            afMode = result[CaptureResult.CONTROL_AF_MODE],
+            afState = result[CaptureResult.CONTROL_AF_STATE],
+            aeState = result[CaptureResult.CONTROL_AE_STATE],
+            awbState = result[CaptureResult.CONTROL_AWB_STATE],
+        )
 
     private fun describe(result: CaptureResult): String {
         val exposure = result[CaptureResult.SENSOR_EXPOSURE_TIME]?.let { "${decimal(it / 1e6, 2)} ms" }

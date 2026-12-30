@@ -36,7 +36,8 @@ adb install -r app-debug.apk
 The preview fills the screen, with the status over it. The left button is the mode: on the g60,
 **1080p120** (the default) and **720p240**; a phone with no high-speed configuration for 1080p gets a
 normal session at its highest range instead. Only hardware encoders are used: a phone with none that
-takes the mode says so. The right button is **Record**. Keep the app on the screen:
+takes the mode says so. The right button is **Record**, the
+middle one **Lock** (below). Keep the app on the screen:
 going to another app or locking the phone closes the camera and ends the recording (its files are kept).
 
 Each recording is a folder, `soak-<start>`, in the app's own storage:
@@ -71,6 +72,26 @@ of the encoder`, then every 10 s the two streams' rates (30 and 120 fps at 1080p
 nothing for 3 s the app says so on the screen and closes the camera. `adb shell dumpsys media.camera`, run
 while the app is stuck, then lists each stream's buffers and who has them.
 
+### Lock
+
+The continuous autofocus hunts while hands move over the cube: from 2.4 to 14.3 dioptres in 3.5 minutes on the
+g60's first recording. Lock holds the focus, the exposure and the white balance until Unlock, or until the mode
+changes or the app closes; Record and Stop leave it as it is. Lock **before** Record, holding the cube still
+where it will be solved, and look at the picture first: what is held is what the autofocus had settled on, which
+at 720p240 was once 0.22 dioptres, over 4 metres away. (Near is a large number: 5 dioptres are 20 cm.)
+
+Behind the button: the app waits for the autofocus to settle, triggers it so that it holds, then tries the
+autofocus off at that distance. Android does not promise manual focus in a high-speed session, so the capture
+results decide: if they do not say OFF, the app goes back to the trigger. The screen and the log say which it
+was ("locked: manual focus", "locked: the autofocus holds" or "NOT locked"), and later "the focus MOVED while
+locked" if the lens goes a quarter of a dioptre away.
+
+### The encoder's settings
+
+**Press the mode button for long**: the format (HEVC, the default, or H.264) for every mode, and the bitrate
+(12 Mbps by default at both modes) for the one on the button. The camera opens again with them; the log's
+`encoder` line says what was used.
+
 ## The soak
 
 0. Ask whether the phone reports its heat at all, with it on the cable:
@@ -91,6 +112,7 @@ It passes when:
 | The stream | it lasts until you stop it: two seconds without a frame end the recording as failed | the report |
 | Dropped frames | under 0.1 % | `dropped`, the report |
 | The encoder's latency | p95 under 100 ms | the report |
+| Light | the exposure not at its longest with an ISO over 800 for most of the recording, else CHECK: more light, or expect noise | `exposureMs`, `iso`, the report |
 | The picture | a 10 tps burst without the blur of the 30 fps clips | your eyes, frame by frame |
 
 The report, on the screen and at the end of the log, says PASS, FAIL or CHECK for each but the picture.
@@ -99,6 +121,23 @@ CHECK is for you to judge: on the duration, under 30 minutes of frames; on the h
 latency, only the approximate one of its two measures under the limit (below); on the frame times, no capture
 result to check them against. If the stream fell silent before the stop, the frames of the silence count as
 dropped.
+
+On the g60 the heat is always CHECK while its status is `none`: it lists a skin sensor (step 0) but gives apps no
+headroom.
+
+### The frames lost at 720p240
+
+The first recording at 720p240 lost 144 of 24,686 frames, in whole bursts of 8, all between seconds 80 and 99.
+They are missing from the capture results too, so the camera never took them: the encoder did not drop them. The
+likely reason is the room between the two. The g60 gives the encoder's stream 48 buffers, 12 bursts at 1080p120 but
+only 6 at 720p240, where a frame already takes 75 ms (18 frames) from the sensor to the encoder's output; in those
+seconds it took up to 124 ms (30 frames), and what the camera holds for the bursts ahead comes on top. When no
+buffer is free, a burst is skipped. The whole phone was slower then, the GPU's read-back too, while the motion in
+the picture and the bitrate were not higher.
+
+To compare encoders, record two minutes at 720p240 with each of HEVC at 12 Mbps, H.264 at 12 and HEVC at 8, the
+same light and the same solves, and compare `dropped`, `queueMax` and `sensorToOutputP95Ms`: the less time from
+sensor to output, the more room.
 
 ## The CSV
 
@@ -118,6 +157,10 @@ Empty cells were not measured in that second.
 | `batteryPercent`, `batteryCelsius` | the battery's charge and temperature |
 | `readBacks`, `readBackMedianMs`, `readBackP95Ms` | pictures the GL pipeline scaled to 64 × 36 and read back, and the cost of each |
 | `motionMean`, `motionChanged`, `sharpness` | the second's means of the web capture's metrics on those pictures (another size: not comparable with the web's numbers) |
+| `focusDioptres`, `exposureMs`, `iso` | the second's last measured result: the lens (1 / metres), the exposure, the sensitivity |
+| `afState` | Camera2's number: 0 inactive (also with the autofocus off), 1 scanning, 2 focused, 6 not focused, 4 held in focus, 5 held out of focus |
+| `aeLocked` | 1 when the device says its exposure is locked, whatever was asked |
+| `writeMaxMs` | the longest from a frame out of the encoder to its write into the file: the storage and the app, which hold no camera buffer |
 
 **The two latencies.** The camera writes straight into the encoder's surface, so the moment a frame
 enters the encoder cannot be seen. The time from the sensor's timestamp includes the exposure and the
@@ -161,6 +204,6 @@ Read in Android's own documentation and source; the g60 may add limits of its ow
 (any variation of `dtMs` inside a burst would show it; exactly even intervals there beside uneven ones between
 bursts would mean that the camera makes them up); whether both
 streams flow at each mode, from the opening and after a change of mode; the exposure the auto picks under the ring light (the log
-has it every 20 s; at 120 fps it cannot be over 8.3 ms); whether the autofocus hunts during a solve;
-whether the AE and AWB locks and an AF trigger hold (this app sets none of them: everything is in auto).
+has it every 20 s; at 120 fps it cannot be over 8.3 ms); which of the lock's two ways the
+camera obeys, and whether the lens then stays; whether a lock costs a burst.
 A normal session at 60 fps is where the manual exposure and focus of the g60 would work.

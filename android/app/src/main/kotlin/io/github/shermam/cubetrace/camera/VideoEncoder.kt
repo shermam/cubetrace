@@ -10,6 +10,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.view.Surface
 import io.github.shermam.cubetrace.camera.core.CaptureMode
+import io.github.shermam.cubetrace.camera.core.EncoderChoice
 import io.github.shermam.cubetrace.camera.core.EncoderListing
 import io.github.shermam.cubetrace.camera.core.encoderOrder
 
@@ -30,6 +31,7 @@ class EncodedSample(
  */
 class VideoEncoder(
     mode: CaptureMode,
+    private val choice: EncoderChoice,
     private val onSample: (EncodedSample) -> Unit,
     private val onError: (String) -> Unit,
 ) {
@@ -46,7 +48,7 @@ class VideoEncoder(
         val considered = list(mode)
         val refusals = mutableListOf<String>()
         var made: Triple<MediaCodec, Surface, EncoderListing>? = null
-        for (candidate in encoderOrder(considered)) {
+        for (candidate in encoderOrder(considered, choice.hevc)) {
             try {
                 made = open(candidate, mode)
                 break
@@ -65,7 +67,7 @@ class VideoEncoder(
             buildString {
                 val chosen = made.third
                 append(if (chosen.hevc) "HEVC" else "H.264").append(", ").append(chosen.name)
-                append(", ${mode.bitRate / 1_000_000} Mbps, a keyframe a second")
+                append(", ${choice.mbps} Mbps, a keyframe a second")
                 if (!chosen.listsRate) append(" (its capabilities do not list ${mode.label})")
                 append("; considered: ")
                 append(
@@ -106,7 +108,7 @@ class VideoEncoder(
         val format =
             MediaFormat.createVideoFormat(mime, mode.width, mode.height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, mode.bitRate)
+                setInteger(MediaFormat.KEY_BIT_RATE, choice.mbps * 1_000_000)
                 setInteger(MediaFormat.KEY_BITRATE_MODE, EncoderCapabilities.BITRATE_MODE_VBR)
                 setInteger(MediaFormat.KEY_FRAME_RATE, mode.fps)
                 setInteger(MediaFormat.KEY_OPERATING_RATE, mode.fps)

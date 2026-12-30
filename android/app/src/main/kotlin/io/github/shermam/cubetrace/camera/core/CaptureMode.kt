@@ -27,7 +27,7 @@ data class CaptureMode(
 
     val intervalNs: Long get() = 1_000_000_000L / fps
 
-    /** About 12 Mbps at 120 fps, where the web app has 4 at 30 (docs/PLAN.md, N1). */
+    /** By default: about 12 Mbps at 120 fps, where the web app has 4 at 30 (docs/PLAN.md, N1). */
     val bitRate: Int
         get() =
             when {
@@ -80,14 +80,14 @@ data class EncoderListing(
 
 /**
  * The encoders to try, in order: a hardware HEVC encoder that lists the size at the rate, then the
- * hardware H.264 ones, those that list the rate first. No software encoder keeps up with these modes: one
+ * hardware H.264 ones, those that list the rate first; the H.264 ones before it unless [preferHevc]. No software encoder keeps up with these modes: one
  * chosen without a word would only spoil the soak.
  */
-fun encoderOrder(encoders: List<EncoderListing>): List<EncoderListing> {
+fun encoderOrder(encoders: List<EncoderListing>, preferHevc: Boolean = true): List<EncoderListing> {
     val hevc = encoders.filter { it.hevc && it.hardware && it.listsRate }
     val avc =
         encoders
             .filter { !it.hevc && it.hardware }
             .sortedByDescending { it.listsRate }
-    return hevc + avc
+    return if (preferHevc) hevc + avc else avc + hevc
 }

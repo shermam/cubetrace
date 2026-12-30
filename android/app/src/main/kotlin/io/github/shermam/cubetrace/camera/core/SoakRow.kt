@@ -31,6 +31,10 @@ data class SoakRow(
     val readBackMs: Reading,
     /** Means over the second's pictures. */
     val picture: PictureMetrics?,
+    /** The second's last measured result; null when none came. */
+    val readings: Readings3A?,
+    /** The longest of the second from a frame out of the encoder to its write into the file, ms. */
+    val writeMaxMs: Double?,
 ) {
     fun csv(): String =
         listOf(
@@ -57,6 +61,16 @@ data class SoakRow(
             cell(picture?.motionMean, 3),
             cell(picture?.motionChanged, 4),
             cell(picture?.sharpness, 1),
+            cell(readings?.focusDioptres, 2),
+            cell(readings?.exposureMs, 2),
+            readings?.iso?.toString().orEmpty(),
+            readings?.afState?.toString().orEmpty(),
+            when (readings?.aeLocked) {
+                true -> "1"
+                false -> "0"
+                null -> ""
+            },
+            cell(writeMaxMs, 1),
         ).joinToString(",")
 
     companion object {
@@ -66,7 +80,8 @@ data class SoakRow(
                 "encoderMedianMs,encoderP95Ms,sensorToOutputMedianMs,sensorToOutputP95Ms," +
                 "thermal,thermalName,thermalHeadroom,batteryPercent,batteryCelsius," +
                 "readBacks,readBackMedianMs,readBackP95Ms," +
-                "motionMean,motionChanged,sharpness"
+                "motionMean,motionChanged,sharpness," +
+                "focusDioptres,exposureMs,iso,afState,aeLocked,writeMaxMs"
 
         private fun cell(value: Double?, digits: Int): String = value?.let { decimal(it, digits) }.orEmpty()
     }

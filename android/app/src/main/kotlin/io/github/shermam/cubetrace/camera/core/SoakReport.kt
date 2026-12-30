@@ -19,6 +19,8 @@ data class SoakReport(
     val worstBatteryCelsius: Double?,
     val encoderMs: Reading,
     val sensorToOutputMs: Reading,
+    /** Null when no result said the exposure. */
+    val light: Light?,
     /** Encoded frames whose time was checked against a measured result, and the worst difference. */
     val checkedFrames: Long,
     val worstDifferenceMs: Double,
@@ -59,6 +61,9 @@ data class SoakReport(
             }
         }
 
+    val lightVerdict: Verdict
+        get() = if (light != null && !light.short) Verdict.PASS else Verdict.CHECK
+
     val times: Verdict get() = if (checkedFrames > 0) Verdict.PASS else Verdict.CHECK
 
     val duration: Verdict get() = if (seconds >= SOAK_SECONDS) Verdict.PASS else Verdict.CHECK
@@ -77,6 +82,15 @@ data class SoakReport(
             "missing from the capture results: $sensorDropped frames",
             "$latency encoder p95 (under 100 ms): ${ms(sensorToOutputMs.p95)} from the sensor's timestamp, " +
                 "${ms(encoderMs.p95)} from the capture result",
+            "$lightVerdict light: " +
+                when {
+                    light == null -> "the exposure was not reported"
+                    light.short ->
+                        "the auto-exposure was at its limit (${decimal(light.exposureMs, 2)} ms, ISO ${light.iso}): " +
+                            "more light, or expect noise"
+                    else ->
+                        "the auto-exposure was at its limit in ${decimal(light.limitedShare * 100, 0)} % of the recording"
+                },
             "$times frame times: checked against $checkedFrames measured results, " +
                 "at most ${decimal(worstDifferenceMs, 3)} ms apart",
         )

@@ -13,7 +13,10 @@ import android.os.SystemClock
 import android.view.Surface
 import io.github.shermam.cubetrace.camera.core.AppBuild
 import io.github.shermam.cubetrace.camera.core.CaptureMode
+import io.github.shermam.cubetrace.camera.core.EncoderChoice
+import io.github.shermam.cubetrace.camera.core.LockControl
 import io.github.shermam.cubetrace.camera.core.PictureMetrics
+import io.github.shermam.cubetrace.camera.core.Readings3A
 import io.github.shermam.cubetrace.camera.core.Registration
 import io.github.shermam.cubetrace.camera.core.SoakReport
 import io.github.shermam.cubetrace.camera.core.SoakRow
@@ -33,10 +36,14 @@ class CaptureEngine(
     private val context: Context,
     private val camera: RearCamera,
     val mode: CaptureMode,
+    val choice: EncoderChoice,
     private val listener: Listener,
 ) {
     interface Listener {
         fun onStreaming(encoder: String)
+
+        /** The lock of the focus, the exposure and the white balance went a step further, or back. */
+        fun onLock(stage: LockControl.Stage)
 
         fun onRow(row: SoakRow, droppedShare: Double, files: Int)
 
@@ -85,10 +92,13 @@ class CaptureEngine(
 
     val recording: Boolean get() = recorder != null
 
+    var lockStage = LockControl.Stage.UNLOCKED
+        private set
+
     init {
         gl = GlPipeline(mode.width, mode.height, ::onPicture, ::onPreviewFrame, ::onPartError)
         try {
-            encoder = VideoEncoder(mode, ::onSample, ::onPartError)
+            encoder = VideoEncoder(mode, choice, ::onSample, ::onPartError)
         } catch (e: RuntimeException) {
             gl.release()
             throw e
@@ -155,6 +165,9 @@ class CaptureEngine(
         recorder?.stop()
     }
 
+    /** Locks the focus, the exposure and the white balance, recording or not, until unlocked. */
+    fun setLocked(locked: Boolean) = session.setLocked(locked)
+
     /** Closes the capture, its recording first; `onClosed` follows. */
     fun close() {
         if (closing) return
@@ -178,6 +191,7 @@ class CaptureEngine(
             } else {
                 "frame times: put on the phone's clock by the arrival fit (an UNKNOWN timestamp source)"
             },
+            "focus, exposure and white balance: ${lockStage.name.lowercase()}",
             "MP4 rotation: $rotation degrees",
             "battery ${batteryPercent()} %, thermal status ${thermalName(thermal)}",
         )
@@ -259,8 +273,15 @@ class CaptureEngine(
             }
         }
 
-        override fun onResult(timestampNs: Long, arrivalNs: Long, frames: Int) {
-            recorder?.onResult(timestampNs, arrivalNs, frames)
+        override fun onResult(timestampNs: Long, arrivalNs: Long, frames: Int, readings: Readings3A) {
+            recorder?.onResult(timestampNs, arrivalNs, frames, readings)
+        }
+
+        override fun onLock(stage: LockControl.Stage) {
+            main.post {
+                lockStage = stage
+                if (!closing) listener.onLock(stage)
+            }
         }
 
         override fun onLostFrame(what: String) {

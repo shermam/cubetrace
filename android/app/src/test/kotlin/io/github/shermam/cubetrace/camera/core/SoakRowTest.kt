@@ -25,6 +25,8 @@ class SoakRowTest {
             readBacks = 30,
             readBackMs = Reading(1.234, 2.5),
             picture = PictureMetrics(1.5, 0.0312, 240.04),
+            readings = Readings3A(8.2345, 1600, 5.264, 3, 4, 3, 3),
+            writeMaxMs = 12.34,
         )
 
     @Test
@@ -34,7 +36,7 @@ class SoakRowTest {
             // A decimal comma would break the columns.
             Locale.setDefault(Locale.forLanguageTag("pt-BR"))
             assertEquals(
-                "12,123456789.1,119.99,120,0,118,2,6,21,33.4,61,73.3,1,light,0.63,87,36.4,30,1.23,2.5,1.5,0.0312,240",
+                "12,123456789.1,119.99,120,0,118,2,6,21,33.4,61,73.3,1,light,0.63,87,36.4,30,1.23,2.5,1.5,0.0312,240,5.26,8.23,1600,4,1,12.3",
                 row.csv(),
             )
         } finally {
@@ -56,9 +58,18 @@ class SoakRowTest {
                 readBacks = 0,
                 readBackMs = none,
                 picture = null,
+                readings = null,
+                writeMaxMs = null,
             )
-        assertEquals("12,123456789.1,,120,0,118,2,6,,,,,1,light,,,,0,,,,,", empty.csv())
+        assertEquals("12,123456789.1,,120,0,118,2,6,,,,,1,light,,,,0,,,,,,,,,,,", empty.csv())
         assertEquals(SoakRow.CSV_HEADER.split(",").size, empty.csv().split(",").size)
+    }
+
+    @Test
+    fun theLockIsWhatTheDeviceSays() {
+        val cells = { aeState: Int? -> row.copy(readings = row.readings?.copy(aeState = aeState)).csv().split(",") }
+        val column = SoakRow.CSV_HEADER.split(",").indexOf("aeLocked")
+        assertEquals(listOf("1", "0", ""), listOf(3, 2, null).map { cells(it)[column] })
     }
 
     @Test
