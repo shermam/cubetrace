@@ -3191,7 +3191,7 @@ USB webcam gives the laptop 60 since T5.5). A second g60 is on the owner's desk 
 | Id | Task | Depends on | Status |
 |---|---|---|---|
 | T6.1 | `web`: the clip viewer as a grid played as one: two segment buttons, every camera's clip of the segment in a grid, one transport (play, pause, scrub, step, speed, the sound of one tile), the attempt's clock as the master, the cube following it | T5.5 | ⬜ |
-| N0 | the Moto g60's Camera2 capabilities, read with `adb shell dumpsys media.camera` by the owner: the high-speed configurations, the normal fps ranges and the timestamp source, into `docs/DEVICES.md` | — | ⬜ owner |
+| N0 | the Moto g60's Camera2 capabilities, read with `adb shell dumpsys media.camera` by the owner: the high-speed configurations, the normal fps ranges and the timestamp source, into `docs/DEVICES.md` | — | ✅ 2026-12-30 (the owner's dump: 1080p at 120 and 720p at 240 listed, timestamps REALTIME) |
 | N1 | `android`: the capture alone: preview, recording at the camera's best fps with every frame's time, MP4 and frames files on the phone, the soak test and its report | N0 | ⬜ |
 | N2 | `android`: a camera of the rig: sign-in, pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N1 | ⬜ |
 | N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2 | ⬜ |
@@ -3288,13 +3288,23 @@ range reaching 60 (N1 at 60, and the phase's go or no-go the owner's); else noth
 decisions above). The three outputs go into `docs/DEVICES.md` under the Moto g60 and the whole file
 into `docs/devices/`.
 
+**Outcome (2026-12-30).** The owner's dump, in `docs/devices/2026-12-30-moto-g60-dumpsys-media-camera.txt`
+and read in `docs/DEVICES.md` ("Camera2 of the Moto g60"): the rear main camera "0" (LEVEL_3,
+CONSTRAINED_HIGH_SPEED_VIDEO and MANUAL_SENSOR among its capabilities) lists 1920 × 1080 at [120, 120]
+in bursts of 4 and 1280 × 720 at [240, 240] in bursts of 8 among its high-speed configurations, a
+fixed [60, 60] among its normal ranges, AF OFF among its focus modes, AE and AWB locks, and
+`SENSOR_TIMESTAMP` on the boot clock (REALTIME, every camera). So N1 goes at 1080p120 on camera "0",
+with 720p240 as a second mode measured in the soak, and the frames' times need no arrival fit; what
+the high-speed session leaves of the manual controls is N1's to find on the device.
+
 ### N1 — `android`: the capture alone
 
 Scope: `android/` (Kotlin, Gradle with the current Android Gradle Plugin, minSdk 29, the current
 targetSdk), one module `app`, one Activity. Contract: (1) **Preview and session.** Camera2: the rear
 camera (`LENS_FACING_BACK`, the main one), a constrained high-speed session at 1920×1080 at the
 highest fps the HAL lists for that size when it lists one, else a normal session at the highest
-range; the preview on a `SurfaceTexture` of the app's own GL pipeline (rendered to the screen; the
+range (N0 read camera "0": 1920×1080 at [120, 120] in bursts of 4, and 1280×720 at [240, 240] in
+bursts of 8, which the app offers as a second mode, measured in the soak too); the preview on a `SurfaceTexture` of the app's own GL pipeline (rendered to the screen; the
 same texture downscaled to 64×36 and read back each frame gives the motion and sharpness metrics N2
 needs, so the pipeline is built here: the two surfaces of a high-speed session are this texture and
 the encoder's), the encoder on `MediaCodec`'s input surface. (2) **Recording.** H.264 (HEVC where

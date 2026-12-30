@@ -411,3 +411,31 @@ drift).
 |---|---|---|---|---|
 | Moto g60, rear camera, the camera device | a manual exposure (`exposureMode: manual` with an `exposureTime`) reads `exposureMode: none`, the automatic exposure off as Chrome for Android names it; every manual exposure set from the MacBook was taken for a drift and set again, up to three times before it was given up | reads the reciprocal of the distance applied: `0.10 → 10`, `0.12 → 8.33`, `0.13 → 7.69` (the constraint and the setting disagree on the unit, metres in one and dioptres in the other); every distance set from the MacBook was taken for a drift the same way | setting it reset the other groups: `focusMode` and `whiteBalanceMode` back to `continuous`, `focusDistance` to its default, `colorTemperature` to 0; the watchdog set them back, which is right | 2026-10-10 13:04, 2026-10-11 21:32:14 (the torch), 2026-10-12 12:44–12:46 |
 | ThinkPhone, front camera, the host | the same: `manual` reads `none`, taken for a drift and given up | – | – | 2026-10-10 21:59–22:04 |
+
+## Camera2 of the Moto g60 (N0, 2026-12-30)
+
+`adb shell dumpsys media.camera` on the owner's Moto g60 (the phone of the desk rig since
+2026-10-09), the whole dump in `docs/devices/2026-12-30-moto-g60-dumpsys-media-camera.txt`. Five
+public cameras: "0" the rear main (exposed at 4016 × 3016, focal length 6.03 mm), "1" the front
+(3264 × 2448, 3.75 mm), "3" a rear 1600 × 1200 (the depth sensor), "5" the rear ultrawide
+(3280 × 2464, 1.37 mm) and "6", a logical camera over the physical "0" and "2". What matters to a
+camera app, read from camera "0":
+
+| Reading | Camera "0" (rear main) |
+|---|---|
+| `android.info.supportedHardwareLevel` | 3 (LEVEL_3) |
+| `android.request.availableCapabilities` | BACKWARD_COMPATIBLE, CONSTRAINED_HIGH_SPEED_VIDEO, RAW, YUV_REPROCESSING, PRIVATE_REPROCESSING, READ_SENSOR_SETTINGS, MANUAL_SENSOR, BURST_CAPTURE, MANUAL_POST_PROCESSING |
+| `android.control.aeAvailableTargetFpsRanges` (a normal session) | [7, 7] [8, 15] [15, 15] [8, 20] [20, 20] [8, 24] [24, 24] [8, 30] [24, 30] [30, 30] [60, 60] |
+| `android.control.availableHighSpeedVideoConfigurations` (width × height, fps range, batch) | 1920 × 1080 [30, 120] 4 · 1920 × 1080 [120, 120] 4 · 1280 × 720 [30, 120] 4 · 1280 × 720 [120, 120] 4 · 1280 × 720 [30, 240] 8 · 1280 × 720 [240, 240] 8 · 720 × 480 [30, 120] 2 · 720 × 480 [120, 120] 2 · 720 × 480 [30, 240] 4 · 720 × 480 [240, 240] 4 · 640 × 480 [30, 120] 2 · 640 × 480 [120, 120] 2 · 640 × 480 [30, 240] 4 · 640 × 480 [240, 240] 4 |
+| `android.sensor.info.timestampSource` | REALTIME, on every camera: `SENSOR_TIMESTAMP` is on `SystemClock.elapsedRealtimeNanos()` |
+| `android.control.afAvailableModes` | OFF, AUTO, MACRO, CONTINUOUS_VIDEO, CONTINUOUS_PICTURE |
+| `android.control.aeLockAvailable`, `awbLockAvailable` | true, true |
+
+Reading: the 30 fps of the browser on this phone (above) is Chrome's choice, not the camera's. A
+normal Camera2 session runs at a fixed 60 ([60, 60]) with manual exposure and focus (MANUAL_SENSOR,
+AF OFF), and a constrained high-speed session at 1920 × 1080 at 120 fps (requests in bursts of 4)
+or at 1280 × 720 at 240 (bursts of 8). The front camera "1" and the logical "6" list the same
+high-speed table; the ultrawide "5" and the depth "3" list none. So N1 records with camera "0" at
+1080p120 by default, with 720p240 as a second mode to measure, and the frames' times need no
+arrival fit. What a high-speed session leaves of the manual controls (the 3A are auto in it; AE and
+AWB locks exist) is N1's to find on the device.
