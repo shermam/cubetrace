@@ -22,13 +22,15 @@ import java.nio.ByteOrder
  * motion and sharpness.
  *
  * Which frames come is the camera's business: every one in a normal session, and one of each burst (30
- * a second) while a high-speed session records (CameraSession).
+ * a second) in a high-speed one (CameraSession).
  */
 class GlPipeline(
     private val width: Int,
     private val height: Int,
     /** A picture was read back: its metrics, and what the drawing and the reading cost, ms. */
     private val onPicture: (PictureMetrics, Double) -> Unit,
+    /** The preview has taken a frame of the camera's. */
+    private val onFrameTaken: () -> Unit,
     private val onError: (String) -> Unit,
 ) {
     private val worker = Worker("gl", Process.THREAD_PRIORITY_DISPLAY)
@@ -55,8 +57,7 @@ class GlPipeline(
     private lateinit var surfaceTexture: SurfaceTexture
 
     /**
-     * Whether the frames are read back: only while recording, since the preview alone gets every frame of
-     * a high-speed session, too many to wait for the GPU at each.
+     * Whether the frames are read back: only while recording, when their metrics are kept.
      */
     @Volatile var measuring = false
 
@@ -202,9 +203,11 @@ class GlPipeline(
     private fun onFrame() {
         if (failed) return
         try {
+            // Every frame, whatever is done with it: the camera needs its buffer back.
             surfaceTexture.updateTexImage()
+            onFrameTaken()
             if (measuring) measure() else meter = null
-            // At most the screen's own rate: in preview alone a high-speed session gives every frame here.
+            // At most the screen's own rate.
             val now = surfaceTexture.timestamp
             if (window != EGL14.EGL_NO_SURFACE && (now - lastDrawnNs >= SCREEN_INTERVAL_NS || now < lastDrawnNs)) {
                 lastDrawnNs = now

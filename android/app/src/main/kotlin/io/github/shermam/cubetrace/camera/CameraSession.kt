@@ -79,11 +79,16 @@ class RearCamera private constructor(
 
 /**
  * The camera's capture session in one mode, into two surfaces: the preview's texture and the encoder's
- * input. Without recording, the requests target the preview alone.
+ * input. **Every request list targets both, from the session's start**, recording or not: what is not
+ * recorded is encoded and dropped.
  *
- * A high-speed session takes only the request lists that `createHighSpeedRequestList` makes. For a
- * recording it puts the encoder in every request of a burst and the preview in the first alone, so the
- * encoder gets the full rate and the preview 30 frames a second; there is no public way to have both
+ * A high-speed session takes only the request lists that `createHighSpeedRequestList` makes. For the two
+ * surfaces it puts the encoder in every request of a burst and the preview in the first alone. For the
+ * preview alone it would put it in all of them, and that stalls the Moto g60 for good: its pipeline fills
+ * the preview once a burst and holds the other requests' buffers, so that after 8 of them the stream has
+ * none left, nor has a later request for both (android/README.md).
+ *
+ * So the encoder gets the full rate and the preview 30 frames a second; there is no public way to have both
  * at the full rate. Such a burst has one real result, which the platform turns into one a request with
  * timestamps made up at the nominal interval (BurstResults): only the real one is passed on, and a
  * frame's own time is its buffer's timestamp, which the encoder hands back.
@@ -102,15 +107,15 @@ class CameraSession(
         fun onStreaming()
 
         /**
-         * A measured result of the recording: its `SENSOR_TIMESTAMP`, when it came, both ns, and how
+         * A measured result: its `SENSOR_TIMESTAMP`, when it came, both ns, and how
          * many frames it stands for, itself the last.
          */
-        fun onRecordedResult(timestampNs: Long, arrivalNs: Long, frames: Int)
+        fun onResult(timestampNs: Long, arrivalNs: Long, frames: Int)
 
-        /** The camera could not do something with a recorded frame. */
+        /** The camera lost a frame, or a part of one. */
         fun onLostFrame(what: String)
 
-        /** What the 3A do, now and then while recording. */
+        /** What the 3A do, now and then. */
         fun onExposure(description: String)
 
         /** The camera is of no more use. */
@@ -122,7 +127,6 @@ class CameraSession(
 
     private val worker = Worker("camera", Process.THREAD_PRIORITY_URGENT_DISPLAY)
     private var device: CameraDevice? = null
-    private var session: CameraCaptureSession? = null
     private var closing = false
 
     @SuppressLint("MissingPermission") // MainActivity has the permission before it makes an engine.
@@ -135,11 +139,6 @@ class CameraSession(
                 closed()
             }
         }
-    }
-
-    /** Sends the frames to the encoder as well, or to the preview alone. */
-    fun setRecording(recording: Boolean) {
-        worker.post { if (!closing) request(recording) }
     }
 
     /** Closes the camera; `onClosed` follows. */
@@ -198,8 +197,7 @@ class CameraSession(
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
                     if (closing) return
-                    this@CameraSession.session = session
-                    if (request(recording = false)) listener.onStreaming()
+                    if (stream(device, session)) listener.onStreaming()
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
@@ -237,17 +235,16 @@ class CameraSession(
             )
         }
 
-    private fun request(recording: Boolean): Boolean {
-        val device = device ?: return false
-        val session = session ?: return false
+    /** Starts the frames, into both surfaces, until the camera closes. */
+    private fun stream(device: CameraDevice, session: CameraCaptureSession): Boolean {
         try {
             val request =
                 builder(device)
                     .apply {
                         addTarget(preview)
-                        if (recording) addTarget(encoder)
+                        addTarget(encoder)
                     }.build()
-            val callback = FrameCallback(recording)
+            val callback = FrameCallback()
             if (session is CameraConstrainedHighSpeedCaptureSession) {
                 session.setRepeatingBurstRequests(
                     session.createHighSpeedRequestList(request),
@@ -259,17 +256,16 @@ class CameraSession(
             }
             return true
         } catch (e: CameraAccessException) {
-            fail("The camera refuses the ${if (recording) "recording" else "preview"}: ${e.message}")
+            fail("The camera refuses the frames of ${mode.label}: ${e.message}")
         } catch (e: IllegalArgumentException) {
-            fail("The camera refuses the ${if (recording) "recording" else "preview"}: ${e.message}")
+            fail("The camera refuses the frames of ${mode.label}: ${e.message}")
         } catch (e: IllegalStateException) {
             fail("The camera's session is gone: ${e.message}")
         }
         return false
     }
 
-    /** One per repeating request, so that a frame's result says whether it was a recorded one. */
-    private inner class FrameCallback(private val recording: Boolean) : CameraCaptureSession.CaptureCallback() {
+    private inner class FrameCallback : CameraCaptureSession.CaptureCallback() {
         private var exposureSaidNs: Long? = null
         private val bursts = BurstResults(mode.burst)
 
@@ -278,12 +274,11 @@ class CameraSession(
             request: CaptureRequest,
             result: TotalCaptureResult,
         ) {
-            if (!recording) return
             val arrivalNs = SystemClock.elapsedRealtimeNanos()
             val frames = bursts.next(result.frameNumber)
             if (frames == 0) return
             val timestampNs = result[CaptureResult.SENSOR_TIMESTAMP] ?: return
-            listener.onRecordedResult(timestampNs, arrivalNs, frames)
+            listener.onResult(timestampNs, arrivalNs, frames)
             val said = exposureSaidNs
             if (said == null || arrivalNs - said >= EXPOSURE_EVERY_NS) {
                 exposureSaidNs = arrivalNs
@@ -296,7 +291,7 @@ class CameraSession(
             request: CaptureRequest,
             failure: CaptureFailure,
         ) {
-            if (recording) listener.onLostFrame("a capture failed (reason ${failure.reason})")
+            listener.onLostFrame("a capture failed (reason ${failure.reason})")
         }
 
         override fun onCaptureBufferLost(
@@ -305,9 +300,7 @@ class CameraSession(
             target: Surface,
             frameNumber: Long,
         ) {
-            if (recording) {
-                listener.onLostFrame("a buffer of the ${if (target == encoder) "encoder" else "preview"} was lost")
-            }
+            listener.onLostFrame("a buffer of the ${if (target == encoder) "encoder" else "preview"} was lost")
         }
     }
 
@@ -322,6 +315,6 @@ class CameraSession(
     }
 
     private companion object {
-        const val EXPOSURE_EVERY_NS = 60_000_000_000L
+        const val EXPOSURE_EVERY_NS = 20_000_000_000L
     }
 }

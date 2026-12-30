@@ -165,6 +165,8 @@ class SoakRecorder(
 
     /** A frame out of the encoder. */
     fun onSample(sample: EncodedSample) {
+        // The stream goes on after Stop; the recording does not.
+        if (stopping.get()) return
         // Here and not when written: a slow file is not the encoder's queue.
         synchronized(lock) {
             lastOutputPtsUs = sample.ptsUs
@@ -181,6 +183,7 @@ class SoakRecorder(
 
     /** A line for the log, with the seconds since the start. */
     fun note(line: String) {
+        Trace.i("recording: $line")
         val seconds = (SystemClock.elapsedRealtimeNanos() - startNs) / 1_000_000_000
         meter.post {
             runCatching {
@@ -190,7 +193,7 @@ class SoakRecorder(
         }
     }
 
-    /** Closes the files, once the frames still in the encoder have come; `onFinished` follows. */
+    /** Ends the recording with the frames that are out of the encoder; `onFinished` follows. */
     fun stop() {
         if (stopping.get()) return
         stopNs = SystemClock.elapsedRealtimeNanos()
@@ -441,28 +444,28 @@ class SoakRecorder(
         }
     }
 
-    companion object {
-        private const val CAMERA = "phone-rear"
-        private const val SEGMENT = "soak"
+    private companion object {
+        const val CAMERA = "phone-rear"
+        const val SEGMENT = "soak"
 
         /** A minute a file, begun at the first keyframe after it (or just before: they come every second). */
-        private const val SEGMENT_US = 59_500_000L
+        const val SEGMENT_US = 59_500_000L
 
-        /** For the frames already shot to come out of the encoder when recording stops. */
-        const val DRAIN_MS = 1000L
-        private const val RESULT_WAIT_NS = 1_000_000_000L
-        private const val BASE_WAIT_NS = 5_000_000_000L
-        private const val KEEP_NS = 1_000_000_000L
-        /** No frame for this long is a stream that died, and the first second is the session's to turn. */
-        private const val STALL_NS = 2_000_000_000L
-        private const val START_NS = 1_000_000_000L
+        /** For the last frames' capture results to come. */
+        const val DRAIN_MS = 300L
+        const val RESULT_WAIT_NS = 1_000_000_000L
+        const val BASE_WAIT_NS = 5_000_000_000L
+        const val KEEP_NS = 1_000_000_000L
+        /** No frame for this long is a stream that died, and the first second is for the keyframe asked for. */
+        const val STALL_NS = 2_000_000_000L
+        const val START_NS = 1_000_000_000L
 
         /** The silence before a stop that is only its way of ending. */
-        private const val STOP_GRACE_NS = 500_000_000L
-        private const val MIN_FREE_BYTES = 300_000_000L
+        const val STOP_GRACE_NS = 500_000_000L
+        const val MIN_FREE_BYTES = 300_000_000L
 
         /** `elapsedRealtimeNanos − nanoTime`, from the closest of some readings of the two. */
-        private fun clockDifference(): Long {
+        fun clockDifference(): Long {
             var best = Long.MAX_VALUE
             var difference = 0L
             repeat(10) {

@@ -9,12 +9,15 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.Surface
 import io.github.shermam.cubetrace.camera.core.AppBuild
 import io.github.shermam.cubetrace.camera.core.CaptureMode
 import io.github.shermam.cubetrace.camera.core.PictureMetrics
+import io.github.shermam.cubetrace.camera.core.Registration
 import io.github.shermam.cubetrace.camera.core.SoakReport
 import io.github.shermam.cubetrace.camera.core.SoakRow
+import io.github.shermam.cubetrace.camera.core.StreamWatch
 import io.github.shermam.cubetrace.camera.core.thermalName
 import java.io.File
 import java.text.SimpleDateFormat
@@ -63,6 +66,17 @@ class CaptureEngine(
             recorder?.onThermal(status)
         }
 
+    // Added once and removed once, by whichever comes first of close() and the camera's own closing.
+    private val thermalRegistration =
+        Registration(
+            { power.addThermalStatusListener(context.mainExecutor, thermalListener) },
+            { power.removeThermalStatusListener(thermalListener) },
+        )
+
+    /** From the session's start; null before, and once the streams were found silent. */
+    @Volatile private var watch: StreamWatch? = null
+    private var lost = 0
+
     private val gl: GlPipeline
     private val encoder: VideoEncoder
     private val session: CameraSession
@@ -72,9 +86,9 @@ class CaptureEngine(
     val recording: Boolean get() = recorder != null
 
     init {
-        gl = GlPipeline(mode.width, mode.height, ::onPicture, ::onPartError)
+        gl = GlPipeline(mode.width, mode.height, ::onPicture, ::onPreviewFrame, ::onPartError)
         try {
-            encoder = VideoEncoder(mode, { recorder?.onSample(it) }, ::onPartError)
+            encoder = VideoEncoder(mode, ::onSample, ::onPartError)
         } catch (e: RuntimeException) {
             gl.release()
             throw e
@@ -88,7 +102,8 @@ class CaptureEngine(
                 encoder.surface,
                 CameraEvents(),
             )
-        power.addThermalStatusListener(context.mainExecutor, thermalListener)
+        thermalRegistration.register()
+        Trace.i("${mode.label}: opening camera \"${camera.id}\"; encoder ${encoder.description}")
         session.open()
     }
 
@@ -129,26 +144,26 @@ class CaptureEngine(
             return false
         }
         gl.measuring = true
-        session.setRecording(true)
         encoder.requestKeyframe()
+        Trace.i("${mode.label}: recording into $folder")
         return true
     }
 
     /** Stops the recording; `onFinished` follows when its files are closed. */
     fun stopRecording() {
         gl.measuring = false
-        if (!closing) session.setRecording(false)
         recorder?.stop()
     }
 
-    /** Closes the capture, once its recording has its last frames; `onClosed` follows. */
+    /** Closes the capture, its recording first; `onClosed` follows. */
     fun close() {
         if (closing) return
-        val recorded = recording
+        Trace.i("${mode.label}: closing")
         stopRecording()
         closing = true
-        power.removeThermalStatusListener(thermalListener)
-        if (recorded) main.postDelayed(session::close, SoakRecorder.DRAIN_MS) else session.close()
+        watch = null
+        thermalRegistration.unregister()
+        session.close()
     }
 
     private fun header(start: String, rotation: Int): List<String> =
@@ -191,7 +206,35 @@ class CaptureEngine(
         recorder?.onPicture(metrics, costMs)
     }
 
+    private fun onPreviewFrame() {
+        if (watch?.onPreview(SystemClock.elapsedRealtimeNanos()) == true) {
+            Trace.i("${mode.label}: the first frame on the preview")
+        }
+    }
+
+    /** Every frame out of the encoder; without a recording it goes no further. */
+    private fun onSample(sample: EncodedSample) {
+        if (watch?.onEncoded(sample.outputNs) == true) {
+            Trace.i("${mode.label}: the first frame out of the encoder")
+        }
+        recorder?.onSample(sample)
+    }
+
+    /** Once a second while the session streams: a camera that gives nothing is said, not shown as black. */
+    private fun watchStreams(tick: Int) {
+        val watch = watch ?: return
+        val nowNs = SystemClock.elapsedRealtimeNanos()
+        if (tick % RATES_EVERY_S == 0) Trace.i("${mode.label}: ${watch.rates(nowNs)}")
+        val verdict = watch.verdict(nowNs)
+        if (verdict != null) {
+            this.watch = null
+            return onPartError(verdict)
+        }
+        main.postDelayed({ watchStreams(tick + 1) }, 1000)
+    }
+
     private fun onPartError(message: String) {
+        Trace.i("${mode.label}: error: $message")
         main.post {
             if (!closing) {
                 recorder?.abort(message)
@@ -202,22 +245,34 @@ class CaptureEngine(
 
     private inner class CameraEvents : CameraSession.Listener {
         override fun onStreaming() {
+            Trace.i("${mode.label}: session configured, requests sent")
+            // Here and not on the main thread: the first frames are on their way.
+            watch = StreamWatch(SystemClock.elapsedRealtimeNanos(), SILENCE_NS)
             main.post {
                 streaming = true
-                if (!closing) listener.onStreaming(encoder.description.substringBefore(";"))
+                if (closing) {
+                    watch = null
+                } else {
+                    listener.onStreaming(encoder.description.substringBefore(";"))
+                    watchStreams(1)
+                }
             }
         }
 
-        override fun onRecordedResult(timestampNs: Long, arrivalNs: Long, frames: Int) {
+        override fun onResult(timestampNs: Long, arrivalNs: Long, frames: Int) {
             recorder?.onResult(timestampNs, arrivalNs, frames)
         }
 
         override fun onLostFrame(what: String) {
+            lost += 1
+            // A camera in trouble says so for every frame.
+            if (lost <= 20) Trace.i("${mode.label}: $what")
             recorder?.onLost(what)
         }
 
         override fun onExposure(description: String) {
-            recorder?.note(description)
+            // The recorder puts its notes in logcat too.
+            recorder?.note(description) ?: Trace.i("${mode.label}: $description")
         }
 
         override fun onCameraError(message: String) = onPartError(message)
@@ -227,9 +282,11 @@ class CaptureEngine(
             // open as soon as the listener hears, needs them.
             encoder.release()
             gl.release()
+            Trace.i("${mode.label}: closed")
             main.post {
                 closing = true
-                power.removeThermalStatusListener(thermalListener)
+                watch = null
+                thermalRegistration.unregister()
                 listener.onClosed()
             }
         }
@@ -257,6 +314,10 @@ class CaptureEngine(
 
     companion object {
         private const val HEADROOM_EVERY_S = 5
+        private const val RATES_EVERY_S = 10
+
+        /** A stream without a frame for this long is a session that does not work. */
+        private const val SILENCE_NS = 3_000_000_000L
 
         val BUILD = AppBuild(BuildConfig.VERSION_NAME, BuildConfig.COMMIT)
 

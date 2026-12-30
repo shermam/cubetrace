@@ -143,7 +143,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
 
     private fun nextMode() {
         val modes = camera?.modes.orEmpty()
+        val before = mode
         if (modes.isNotEmpty()) mode = modes[(modes.indexOf(mode) + 1) % modes.size]
+        Trace.i("mode change: ${before?.label} to ${mode?.label}")
         broken = false
         reconcile()
     }

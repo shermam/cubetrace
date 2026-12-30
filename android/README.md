@@ -46,7 +46,7 @@ Each recording is a folder, `soak-<start>`, in the app's own storage:
 | `phone-rear.soak.000.mp4`, `.001.mp4`, … | the video, a minute each, begun at a keyframe; no sound |
 | `phone-rear.soak.000.frames.json`, … | its frames' times, `docs/DATA-MODEL.md` §9 |
 | `soak-<start>.csv` | the meter, a row a second |
-| `soak-<start>.log` | the phone, the camera, the encoder chosen and why, the exposure once a minute, and the report |
+| `soak-<start>.log` | the phone, the camera, the encoder chosen and why, the exposure every 20 s, and the report |
 
 ```
 adb pull /sdcard/Android/data/io.github.shermam.cubetrace.camera/files/soaks
@@ -59,6 +59,17 @@ to say so, and the log does.
 
 A 1080p120 recording takes about 90 MB a minute, 2.7 GB for a soak; it stops by itself when under
 300 MB are free.
+
+The milestones and errors are in logcat too, which is the quickest way to see a run:
+
+```
+adb logcat -s cubetrace
+```
+
+A good start is: `opening camera`, `session configured`, `the first frame on the preview`, `the first frame out
+of the encoder`, then every 10 s the two streams' rates (30 and 120 fps at 1080p120). If either stream gives
+nothing for 3 s the app says so on the screen and closes the camera. `adb shell dumpsys media.camera`, run
+while the app is stuck, then lists each stream's buffers and who has them.
 
 ## The soak
 
@@ -124,6 +135,13 @@ Read in Android's own documentation and source; the g60 may add limits of its ow
   preview in the first alone, and a high-speed session takes no other requests. So the motion and
   sharpness metrics are read back from every frame *the preview gets*, while recording: 30 a second at
   1080p120 and at 720p240, all 60 in a normal session. N2's sync check has to know this.
+- **The encoder runs from the moment the camera opens**, recording or not, and what is not recorded is
+  dropped as it comes out. A high-speed burst for the preview alone stalls the g60: in the first run on it
+  (2026-12-30, a black preview and no frame recorded) the camera's own dump had frame 0 done and frames 1 to 8
+  each holding a preview buffer, "stuck" on the second frame of the first burst. The stream has 8 such buffers
+  (the encoder's has 48), so nothing moved again, not even the bursts that Record sent for both. The likely
+  reading is that its high-speed pipeline fills the preview once a burst. With the encoder in every request
+  the platform asks for the preview once a burst, which is what that pipeline is built for.
 - **Only one capture result in a burst is measured.** For such a burst the platform receives one real result
   and turns it into one a request, their `SENSOR_TIMESTAMP`s counted back from the real one at the nominal
   interval: 3 of 4 at 120 fps and 7 of 8 at 240 are made up. So the app does not time the frames by their
@@ -141,8 +159,8 @@ Read in Android's own documentation and source; the g60 may add limits of its ow
 
 **To be tested on the g60**, none of it tried yet: whether the times inside a burst are each frame's own
 (any variation of `dtMs` inside a burst would show it; exactly even intervals there beside uneven ones between
-bursts would mean that the camera makes them up); whether the session opens at each mode, and goes between
-the preview and the recording without a stall; the exposure the auto picks under the ring light (the log
-has it once a minute; at 120 fps it cannot be over 8.3 ms); whether the autofocus hunts during a solve;
+bursts would mean that the camera makes them up); whether both
+streams flow at each mode, from the opening and after a change of mode; the exposure the auto picks under the ring light (the log
+has it every 20 s; at 120 fps it cannot be over 8.3 ms); whether the autofocus hunts during a solve;
 whether the AE and AWB locks and an AF trigger hold (this app sets none of them: everything is in auto).
 A normal session at 60 fps is where the manual exposure and focus of the g60 would work.
