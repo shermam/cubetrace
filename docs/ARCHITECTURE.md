@@ -19,7 +19,7 @@ Chrome only, on Android, macOS and Windows: Web Bluetooth rules out Safari and F
 ```
 apps/web (Angular, PWA)
   timer UI · scramble view (cubing.js twisty-player) · CFOP chart · session list · settings · probe page ·
-  clip viewer (a clip's video, its moves by time, and a 3D cube that follows it: cubing.js in 3D, T3.8;
+  clip viewer (every camera's clip of a segment in a grid played as one, T6.1, the moves by time, and a 3D cube that follows it: cubing.js in 3D, T3.8;
                its view and mirror per camera, T3.10)
   device services: wake lock · storage persistence · browser support (read the browser through the
                    BROWSER_GLOBALS token; fakes in apps/web/src/app/device/fake-browser.ts)
@@ -383,21 +383,48 @@ end-to-end suite pairs two pages of one browser through a `BroadcastChannel` sig
 ## The clip viewer
 
 The solve lists' clip badges open the viewer (`apps/web/src/app/timer/clip-viewer.ts`, a modal
-dialog on the Timer and the session pages): it reads the clip's MP4 from the attempt's folder
-(`ATTEMPT_FILES`, behind an object URL let go when the dialog closes) and lists the segment's moves
-by their time into the clip, the one on screen highlighted; a button per clip of the attempt chooses
-the one shown, naming its camera when the attempt has several cameras' clips (T4.2). Since T3.8 a 3D cube follows the video,
-under it since T3.10 (as wide as the video and about half as tall; on a phone the video, the cube,
-then the moves):
+dialog on the Timer and the session pages). Two buttons choose the segment, and every camera's clip
+of it is a tile of a grid (T6.1), in the session's order of cameras, the host's first (two columns
+from 60rem, one on a phone): the viewer reads their MP4s and frames files together from the attempt's
+folder (`ATTEMPT_FILES`, the MP4s behind object URLs let go when the segment changes or the dialog
+closes); a clip in the cloud, or one that cannot be read or played, says so in its tile and the others
+play. Beside the grid, the segment's moves by their time into it, the one on screen highlighted.
+Under it, the transport, then since T3.8 a 3D cube (as wide as the grid; on a phone the grid, the
+cube, then the moves).
+
+**One clock (T6.1).** The grid plays the attempt's time, not a video's. The master clock `W` is the
+world's instant on the host clock; the arithmetic is a pure module, `clip-sync.ts`:
 
 ```
-attempt.json moves[] ──▶ clipMoves: seconds = (hostMs + lag − firstFrameHostMs) / 1000      lag = the clip's syncResidualMs
-gyro.json ──parseGyro──▶ GyroTrack (sample times, quaternions)                                 (0 before a sync check)
-video frame at t ──▶ host time firstFrameHostMs + t·1000 − lag
+the segment's clips ──▶ clipsExtent: from the earliest first frame to the latest last one, each less its lag; W runs over it
+W ──▶ placeAt: a tile's wanted time = (W − firstFrameHostMs + lag) / 1000 s, held on its first or last frame outside its clip
+frames.json dtMs ──▶ clipTiming: the frames' times and the median interval (the caption's rate, half a frame, a step)
+```
+
+While it plays, `W` advances with `performance.now()` times the speed, on every animation frame, and
+each video plays along by itself; one that stands more than half a frame of its own rate from its
+wanted time is seeked. A seek of a playing video takes the browser tens of ms (50 to 100 measured with
+four 1080p clips in software), during which `W` goes on, so it lands late by more than half a frame:
+seeked again at once it would never play (some 15 seeks a second and tile, measured). So for 1.5 s
+after a seek (`SETTLE_MS`) the tile catches up by its `playbackRate` instead (`catchUpRate`, at most a
+fifth off the speed), and videos begin late too, in fits, so `W` follows the mean of the playing tiles
+for the first 300 ms after Play and leads from then on. Measured so: one seek or none a tile, then
+within a few ms of `W` to the end. Paused, scrubbed, stepped or clicked to, every tile is put exactly
+at its wanted time; a step goes into the next or previous frame of the fastest tile, by its own frame
+times. One tile is heard, the first with sound by default. The keys (Space, `,`, `.`) are the
+viewer's while no control has the focus: the dialog takes the focus as it opens and keeps it when a
+button is clicked; the Timer page's keys do nothing while the viewer is open.
+
+**The cube** follows `W` as well, its times counted from the extent's start:
+
+```
+attempt.json moves[] ──▶ clipMoves: seconds = (hostMs − the extent's start) / 1000
+gyro.json ──parseGyro──▶ GyroTrack (sample times, quaternions)
+W, on each animation frame while playing and on every seek
    ├─▶ the last move at or before it ──▶ ClipCube.show: one move on, animated (experimentalAddMove, tempo 5: ~100 ms);
    │                                      a seek or several moves ──▶ alg = the moves so far, timestamp end
    └─▶ orientationAt (binary search, slerp) ──▶ conj(reference) · q ──▶ cubing.js's frame ──▶ mirrored ──▶ Object3D.quaternion, scheduleRender
-the clip's camera label ──▶ SettingsService.viewerChoiceFor: {latitude, longitude, mirror} ──▶ ClipCube.view (the player's orbit), the mirror above
+the first tile's camera ──▶ SettingsService.viewerChoiceFor: {latitude, longitude, mirror} ──▶ ClipCube.view (the player's orbit), the mirror above
 a drag of the cube ──▶ the model's orbitCoordinates ──▶ ClipCube.onDrag ──▶ setViewerChoice ──▶ (signed in) ViewerSyncService ──▶ users/{uid}.viewer
 ```
 
@@ -405,14 +432,12 @@ The cube is cubing.js's `<twisty-player>` in 3D (no control panel, no hint facel
 background, cubing.js's own drag input on), from the scramble view's lazy chunk (`TWISTY_LOADER`),
 its 3D code a further lazy chunk that cubing.js loads itself. The solve clip's cube starts from the scramble (the
 setup alg; `scrambledFacelets` by definition), the scramble clip's from solved, its moves including a
-mis-scramble's corrections. The viewer follows the video on every frame while it plays
-(`requestVideoFrameCallback`, else an animation frame) and on `timeupdate`, `seeked` and `pause`; the
-same mapping times the moves list, so the highlighted move and the 3D turn agree with the picture,
-the camera's lag applied to both (`docs/DATA-MODEL.md` §7: the picture at `t` shows the world `lag`
-earlier). The orientation (core's `orientation.ts`, pure) is the gyro sample at that host time, slerped
+mis-scramble's corrections. The same clock times the moves list, so the highlighted move and the 3D
+turn agree with the pictures, whose lags are in the tiles' own times (`docs/DATA-MODEL.md` §7: the
+picture at `t` shows the world `lag` earlier). The orientation (core's `orientation.ts`, pure) is the gyro sample at that host time, slerped
 between its neighbours along the shorter arc, the first or last sample beyond the file's span and
-nothing before a truncated file's first sample; shown relative to the sample at the clip's first
-frame (`conj(q_ref) · q`: the cube starts upright and moves as the hands moved it, whatever the
+nothing before a truncated file's first sample; shown relative to the sample at the extent's
+start (`conj(q_ref) · q`: the cube starts upright and moves as the hands moved it, whatever the
 gyro's yaw reference, which is arbitrary and drifts), or to the sample at the current time after
 "Re-zero", or raw with the "Raw" box; then carried from the cube's frame (+X red, +Y blue, +Z white)
 into cubing.js's (+X R, +Y U, +Z F) by one constant, a rotation of −90° about X (`CUBE_TO_PLAYER`);
@@ -423,7 +448,7 @@ z, w)` for front–back, the conjugate for all). The puzzle's three.js object co
 `experimentalCurrentThreeJSPuzzleObject()` and the render from the vantages' `scheduleRender()`,
 only when the orientation changed. Without a gyro file (an older attempt, a cube without a
 gyroscope) the cube still turns and a line says the orientation is not recorded; a file that cannot
-be read is said in that line; a clip in the cloud has no cube. Per frame the loop costs one scan of
+be read is said in that line; a segment whose clips are all in the cloud has no cube. Per frame the loop costs one scan of
 the segment's moves, one binary search over the samples, one slerp and one render; nothing runs once
 the dialog closes. There is no live 3D cube on the Timer page, by decision: the solver watches the
 real cube, and WebGL would compete with the capture pipeline.
@@ -441,7 +466,7 @@ finger (`experimental-drag-input="auto"`; a click adds no move, the player's mov
 off), and `ClipCube` reads the orbit back from the model (`orbitCoordinates`' fresh listener),
 telling the user's drags from the echoes of its own requests, so that the viewer keeps the orbit
 where a drag leaves the camera, to a tenth of a degree. The view and the mirror are kept per camera
-label (the clip's `camera`): on the device in Settings (`viewer`, at most 8 cameras, the oldest
+label (the first tile's, the host's camera): on the device in Settings (`viewer`, at most 8 cameras, the oldest
 first; a camera without one has the defaults, which are never stored) and, signed in, in the account
 (`users/{uid}.viewer`, `docs/DATA-MODEL.md` §10) by `ViewerSyncService`
 (`apps/web/src/app/cloud/viewer-sync.ts`, made by the header's controls as the cube sync is): at
@@ -449,7 +474,7 @@ each sign-in and start signed in the record is read once and the choices merged 
 the cameras it has set, the account's for the others), the account written what it lacks; from then
 on each change is written a second after the last (a drag is one write), a merge of the cameras
 changed, never awaited; a refusal is said once, and a write lost with the page is made up by the next
-start's merge. Re-zero and Raw are per clip and never kept. The calibration (`docs/MANUAL-TESTS.md`,
+start's merge. Re-zero and Raw are per segment shown and never kept. The calibration (`docs/MANUAL-TESTS.md`,
 "After T3.10"): pause where the cube is square to the camera and Re-zero; if tilts go the other way,
 a mirror; turn the view for a camera behind or beside the cube. A slice move (M, S, E) is a check of
 the orientation: the cube reports a slice as two opposite outer-layer turns relative to its core

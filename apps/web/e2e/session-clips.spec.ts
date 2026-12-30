@@ -5,6 +5,7 @@ import { FRAMES_SCHEMA, type FramesJson } from '@cubetrace/core';
 import { Ajv2020 } from 'ajv/dist/2020';
 
 import { validateExport } from './helpers/export';
+import { loadedTiles, scrubTo } from './helpers/timer-views';
 import { currentSessionId, demoPath, expectSolves, replayDemo, solveRows } from './helpers/timer';
 
 // A session with clips, end to end (docs/PLAN.md, T2.6), with Chrome's fake camera at 30 fps and its
@@ -125,13 +126,43 @@ test('two solves with the camera on: after a page load the session page lists bo
   await expect(page.getByTestId('session-clip-bytes')).toHaveText(/^\s*4 clips, [\d.]+ [kM]B\s*$/);
   await expect(page.getByTestId('session-cameras')).toHaveText(/^laptop\b/);
 
-  // The first attempt's clips, read from its folder: the solve clip plays.
+  // The first attempt's clips, read from its folder: two buttons, the solve's clip in the one tile;
+  // it plays with Space, from where a full stop left it, and the scramble's button switches it.
   await rows.nth(1).getByTestId('clip-badge').click();
   const viewer = page.getByTestId('clip-viewer');
   await expect(viewer.getByRole('heading', { name: 'Attempt 1' })).toBeVisible();
   await expect(viewer.getByTestId('clip-video')).toHaveAttribute('data-state', 'loaded', {
     timeout: 10_000,
   });
+  expect(await loadedTiles(viewer)).toEqual(['laptop']);
+  const segments = viewer.getByTestId('clip-segment');
+  await expect(segments).toHaveText(['Scramble', 'Solve']);
+  await expect(segments.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  const video = viewer.getByTestId('clip-video');
+  await expect(video).toHaveAttribute('data-file', 'laptop.solve.mp4');
+  await expect(viewer.getByTestId('clip-facts')).toHaveText(
+    /^\s*laptop\s+· 1920×1080 · \d+\.\d fps/,
+  );
+  const seconds = (): Promise<number> =>
+    video.evaluate((element: HTMLVideoElement) => element.currentTime);
+  expect(await seconds()).toBe(0);
+  await page.keyboard.press('.');
+  await expect.poll(seconds).toBeGreaterThan(0.02);
+  expect(await seconds()).toBeLessThan(0.1);
+  await page.keyboard.press('Space');
+  await expect(viewer.getByTestId('clip-play')).toHaveText(/Pause/);
+  await expect.poll(seconds, { timeout: 10_000 }).toBeGreaterThan(0.5);
+  await page.keyboard.press('Space');
+  await expect(viewer.getByTestId('clip-play')).toHaveText(/Play/);
+  const stopped = await seconds();
+  await page.waitForTimeout(300);
+  expect(await seconds()).toBe(stopped);
+  await scrubTo(viewer, 1);
+  await expect.poll(seconds).toBeCloseTo(1, 3);
+  await segments.nth(0).click();
+  await expect(video).toHaveAttribute('data-file', 'laptop.scramble.mp4');
+  expect(await loadedTiles(viewer)).toEqual(['laptop']);
+  expect(await seconds()).toBe(0);
   await viewer.getByRole('button', { name: 'Close' }).click();
   await expect(viewer).toBeHidden();
 

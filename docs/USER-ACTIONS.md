@@ -36,7 +36,7 @@ adds items; the owner ticks them when done (date and any detail that others need
   every failure. Three things to look at in particular: the sync check wants a framing rectangle
   around the cube (it asks for one; if it still fails, attach its "Download check data" JSON and the
   console's `cubetrace: sync check …` line); the recording panel's codec line now names the audio
-  state (say what it shows, and whether a downloaded clip has sound: the viewer starts muted); and a
+  state (say what it shows, and whether a downloaded clip has sound); and a
   clip that begins late is saved and marked, no longer lost. The coordinator then asks for the
   `v0.2.0` release (from the GitHub UI: the session cannot push tags).
 
@@ -212,7 +212,7 @@ adds items; the owner ticks them when done (date and any detail that others need
   tries), then pair the ThinkPhone and the Moto g60 at once as in "After T4" and go through "After
   T5.6" in `docs/MANUAL-TESTS.md`: each phone's name and installation in its Settings, the two labels
   and models in the Cameras list and under the pictures, ten solves with six clips each, the clip
-  viewer's six buttons, one phone paired again. Write down the two models and installations; the
+  viewer's three tiles, one phone paired again. Write down the two models and installations; the
   coordinator reads the rest from the events (`npm run round-report`).
 - [ ] **The "After T5.5" items (two cameras of the MacBook, eight clips an attempt)**, once T5.5 is
   merged and the deployed footer names a commit after it: a USB webcam plugged into the MacBook

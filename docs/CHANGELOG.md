@@ -5,6 +5,21 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Added
+
+- The clip viewer plays every camera of an attempt at once (T6.1; `README.md`, "Where the files are"):
+  a tile per camera in a grid (a 2×2 for the whole rig), in sync by the attempt's own clock, each
+  camera's lag applied, with one transport under it: play and pause (Space), a bar, a step of a frame
+  (`,` and `.`), 0.25×, 0.5× and 1×, and whose sound is heard. The moves and the 3D cube follow the same
+  clock. A double click on a tile shows it on the whole screen.
+
+### Changed
+
+- The clip viewer's buttons are two, Scramble and Solve, instead of one per clip; the clip's camera,
+  size, frame rate and marks ("late", in the cloud) are on its tile. The laptop's sound is on when the
+  viewer opens (it started muted). The 3D cube's view and mirror are kept for the first tile's camera.
+- The Timer page's keys do nothing while the clip viewer is open, wherever the focus is.
+
 ## 0.5.0 — 2026-10-15
 
 Phase 5 of `docs/PLAN.md`: the rig's eyes and hands. The owner runs the desk rig alone, the phones on

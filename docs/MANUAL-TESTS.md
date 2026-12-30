@@ -111,8 +111,8 @@ to create the `v0.2.0` release from GitHub after it.
 - The sharpness threshold, 20, was set on Chrome's test camera only; this round sets it per camera.
 - ~~The clip viewer places each move at the time its Bluetooth packet arrived, without the camera's
   lag: the highlighted move can lead the picture by the sync check's X ms.~~ Since T3.8 the viewer
-  applies the clip's `syncResidualMs` to the moves and to its 3D cube: a move is highlighted when the
-  picture shows it.
+  applies the clip's `syncResidualMs`: a move is highlighted, and the 3D cube turns, when the picture
+  shows it.
 - From 95% of the storage quota the camera stops recording while the timer goes on. Exporting frees
   nothing (the export is the JSON records only): delete sessions, after downloading the clips to
   keep.
@@ -440,9 +440,9 @@ clips of the timer.
 - [ ] Three solves: each row of the solve list gets a badge "2 clips, … MB" about a second after the
   solve (write down the sizes of one: about 20 MB per attempt at 1080p30 and the Standard video
   quality, T2.10).
-- [ ] The badge opens the viewer: the solve's clip plays, upright, with sound; the moves on the right
-  follow the video (the one the video shows is highlighted), and a click on a move goes to it. The
-  scramble's clip plays too. Write down whether the highlighted move matches the cube in the picture
+- [ ] The badge opens the viewer: the solve's clip plays (Space, or Play), upright, with sound; the
+  moves on the right follow the picture (the one it shows is highlighted), and a click on a move goes
+  to it. The Scramble button shows the scramble's clip, which plays too. Write down whether the highlighted move matches the cube in the picture
   within a frame or two (the clips' times come from the camera's frames; the moves' from Bluetooth).
 - [ ] The scramble clip begins about 2 s (at most 3 s) before the first turn of the scramble, and
   ends about 1 s after its last turn; the solve clip begins about 3 s (at most 4 s) before the first
@@ -489,7 +489,7 @@ and what the app said. Export the session at the end (Sessions → Export) and a
   back.
 - [ ] The sound: the Recording part's Codecs line says the audio codec (`mp4a.40.2` or `opus`) or
   where the audio is ("no audio yet (waiting for the microphone)", "audio stopped", "no audio"): write
-  it down. Play a clip in the viewer with its volume up (the viewer starts muted: unmute it): it has
+  it down. Play a clip in the viewer (Sound, under the picture, on `laptop`, as it is at first): it has
   sound, or the Recording part and the session's `notes` say why not (`notice: …`,
   `clip without audio: … : <reason>`): copy those lines into the round's issue. If a notice says the
   microphone sends no audio, check that no other app holds it and that it is not muted, then try
@@ -646,8 +646,7 @@ what Camera settings said.
 - [ ] A clip's sound has the cube's clicks; the panel says mic raw: Camera settings' Recording part
   ends its Codecs line with "mic raw" ("mp4a.40.2, mic raw" or "opus, mic raw"), with no notice
   "The microphone is not raw: …" (if there is one, copy it: it names the processing the browser kept
-  on). After a solve, play its clip in the viewer with the volume up (the viewer starts muted: unmute
-  it): the turns are heard, a click each, a rattle during the solve, also with a TV or voices in the
+  on). After a solve, play its clip in the viewer (Sound on `laptop`, as it is at first): the turns are heard, a click each, a rattle during the solve, also with a TV or voices in the
   room. In the session's export, `cameras[0].microphone` says `"processing": "raw"` with what the
   browser applied: write it in `docs/DEVICES.md`, "Audio", one row per device.
 
@@ -780,7 +779,7 @@ each call.
   confirmed.
 - [ ] Keep local copies off: the clips of the attempts uploaded leave the device (Settings → Storage
   goes down by their size), their badges say "2 clips in the cloud", the clip viewer says "In the
-  cloud: …" in place of the video, and Download gives the frame times and attempt.json.
+  cloud: …" in the tile, and Download gives the frame times and attempt.json.
 - [ ] The ThinkPhone (the installed app), Settings → Uploads: Wi-Fi only shown and on, Keep local
   copies off. On mobile data (Wi-Fi off), a solve with the camera on: the panel says "Waiting for
   Wi-Fi", the indicator is dashed, nothing reaches the bucket; Wi-Fi on: the attempt is uploaded, then
@@ -867,7 +866,8 @@ cube and what happened.
   all three right; when none does, the correction is `CUBE_TO_PLAYER` in
   `packages/core/src/orientation.ts` (one constant). The choice is kept for the camera: close the
   viewer and open another clip of the same camera, and the view and the mirror are as you left them;
-  on the ThinkPhone, signed in, Settings' choices merge with the account's.
+  on the ThinkPhone, signed in, Settings' choices merge with the account's. (Since T6.1 the choice is
+  the first tile's camera's.)
 - [ ] The view: Turn ▶ shows the cube from its right, Behind from behind, Tilt ▲ from above, Reset
   view from the front, level; a drag with the mouse (and a finger on the ThinkPhone, which does not
   scroll the dialog) turns the view freely, and closing and opening the viewer keeps where the drag
@@ -938,10 +938,10 @@ cannot show, next to the item, with the device and what happened.
   the host for a few seconds, then that each attempt's clips go to the host as they are cut; the
   session's notes (the session's page) say nothing is missing. Write how long after each solve the
   phone's line went back.
-- [ ] The folder: the clip viewer of one of the three (the solve list's clip badge) has four
-  buttons, "Scramble · laptop", "Solve · laptop", "Scramble · phone-rear" and "Solve · phone-rear":
-  the phone's solve plays from the phone's angle, its moves in step with the picture (write whether
-  they look early or late, and by how much), and the laptop's plays again when chosen. Download gives
+- [ ] The folder: the clip viewer of one of the three (the solve list's clip badge) has two buttons,
+  "Scramble" and "Solve", and two tiles, `laptop` and `phone-rear`: the phone's plays from the phone's
+  angle beside the laptop's, a turn of the cube at the same moment in both and the moves in step with
+  them (write whether they look early or late in each, and by how much). Download gives
   the four clips with their frames files and `attempt.json`, whose `video` names the four by
   `camera`; the phone's frames files have `t0RemoteMs` and `remote` (with `converged` true or false).
 - [ ] The bucket: once the Sessions page says the attempts are uploaded, each attempt's folder in
@@ -981,9 +981,9 @@ device and what happened.
   keeps it. Write N and S, the MacBook's own camera's lag in the same session (its own line), and
   whether the phone's clock line said synced then. Then once more with the rectangle as it is ("Start
   anyway" on the panel, which asks for the phone's rectangle first): write that result too.
-- [ ] Its clips take it: three solves after the check. In the clip viewer of one of them, choose
-  "Solve · phone-rear": the moves keep in step with the phone's picture, as the MacBook's own do with
-  its own (write whether they look early or late, and by how much); Download, and the phone's clips in
+- [ ] Its clips take it: three solves after the check. In the clip viewer of one of them, the
+  moves keep in step with the phone's picture in its tile, as they do with the MacBook's own beside it
+  (write whether they look early or late, and by how much); Download, and the phone's clips in
   `attempt.json` have its lag as their `syncResidualMs`.
 - [ ] What the preview costs the phone: while the phone records (between solves will do), "Live
   preview from phones" off for three minutes, on for three minutes, twice. The tile shows the phone's
@@ -1029,9 +1029,9 @@ cameras rows and the live preview's cost from the events.
   says four clips. Once the Sessions page says the attempts are uploaded, each attempt's folder in
   the bucket has ten files: `attempt.json`, the four clips with their frames files and `gyro.json`.
   Write how long the phone's line took to go back after each solve.
-- [ ] The viewer: the badge of one of the three opens the clip viewer with four buttons ("Scramble ·
-  laptop" to "Solve · phone-rear"); the phone's solve plays from its angle, its moves and the 3D cube
-  under it in step with its picture, and the MacBook's again when chosen. Download says "all 4 clips,
+- [ ] The viewer: the badge of one of the three opens the clip viewer with two tiles,
+  `laptop` and `phone-rear`, which play as one; the moves and the 3D cube under them in step with both
+  pictures; the Scramble button switches both. Download says "all 4 clips,
   their frame times, the gyroscope and attempt.json" and gives ten files. Write whether the phone's
   moves look early or late against its picture, and by how much.
 - [ ] The live preview off and on: "Live preview from phones" off for a minute: the tile shows the
@@ -1261,9 +1261,9 @@ microphone records with the first camera only.
   until its own Sync check passes (its lag about 177 ms, `docs/DEVICES.md`, T2.14); each phone's
   from its own line, as in "After T4". Write the four lags.
 - [ ] Twenty solves or more, over twenty minutes or more: every attempt gets eight clips (the solve
-  list's badge says "8 clips"), nothing noted missing in the session; the clip viewer has eight
-  buttons, `Scramble · laptop-2` and `Solve · laptop-2` among them, and the webcam's clips play
-  without sound. A glance at each status line after each solve: if a line says "encodes N of M fps"
+  list's badge says "8 clips"), nothing noted missing in the session; the clip viewer has four
+  tiles for the solve and four for the scramble, `laptop-2` among them, whose clips have no sound (its
+  Sound select does not list it). A glance at each status line after each solve: if a line says "encodes N of M fps"
   and the panel "laptop-2 records N of its M frames a second. Two cameras may be more than this
   laptop encodes: …", write the attempt and both numbers, then lower that camera's resolution and
   write whether the words went.
@@ -1311,9 +1311,8 @@ model, which is now its default name.
 - [ ] Ten solves or more: every attempt gets six clips (the MacBook's two and two of each phone: the
   solve list's badge says "6 clips"), nothing noted missing in the session. Upload sessions on:
   every file goes (the Sessions page says Up to date).
-- [ ] The clip viewer of one of them: six buttons, `Scramble · laptop`, `Solve · laptop`, and each
-  phone's two named `phone-rear · <model>` and `phone-rear-2 · <model>`; each plays its own
-  phone's picture.
+- [ ] The clip viewer of one of them: three tiles, `laptop`, `phone-rear · <model>` and
+  `phone-rear-2 · <model>`, each with its own camera's picture, for the solve and for the scramble.
 - [ ] One phone's Leave, then Add camera and its QR again: it comes back under the same label
   (`phone-rear-2` stays the Moto's if it was), and the next attempt's clips come from both.
 - [ ] Reload the MacBook's page (the session goes on), then Add camera for each phone again, the one
@@ -1380,8 +1379,8 @@ camera, of 2026-10-15. Four cameras, eight clips in every attempt.
   phone" in red for a moment. Write what each device said.
 - [ ] Forty solves or more (5.4.5) in the same session, as on 2026-10-09 (a pause of a few minutes
   is fine, New session is not): every solve's badge says "8 clips" and nothing is noted missing in
-  the session; the clip viewer of one attempt has eight buttons, from `Scramble · laptop` to `Solve ·
-  phone-rear-2 · <model>`, and the webcam's clips play without sound. Write the attempts whose badge
+  the session; the clip viewer of one attempt has four tiles in a 2×2, from `laptop` to
+  `phone-rear-2 · <model>`, for each of its two buttons, and plays them as one. Write the attempts whose badge
   said fewer than eight.
 - [ ] The health lines (5.4.6) over twenty minutes or more of those solves, a glance at each phone's
   line after each set: its frame rate, its battery (`charging`), and the `pressure …` word where its
@@ -1401,3 +1400,20 @@ camera, of 2026-10-15. Four cameras, eight clips in every attempt.
   `session.json`), and no "Paused until …" for the quota came. Write how many attempts the day had
   on all the devices: the coordinator compares the day's count in `users/{uid}.quota` with the 8,000
   files and 40 GB of the day's quota.
+
+## After T6.1 — the clip viewer as a grid
+
+On https://shermam.github.io/cubetrace/ once its footer names a commit after T6.1, on the MacBook with
+its two cameras on and checked, a phone paired and checked if at hand.
+
+- [ ] Three solves; open one from its badge: a tile per camera, the solve. Play (Space): the tiles
+  play as one, a turn of the cube at the same moment in all, the highlighted move and the 3D cube with
+  them. Write whether a tile stutters or stays behind after the first second, and which; then the same
+  at 0.25×, where a difference of a frame shows best.
+- [ ] Pause at a fast turn and step with `.` and `,`: each press shows the next or the previous frame of
+  the fastest camera. A click on a move and a drag of the bar move every tile.
+- [ ] The Scramble button switches every tile. Sound: the laptop's is heard at first; none, and the
+  phone's if its clips have sound. A double click on a tile fills the screen, and again (or Esc) comes
+  back.
+- [ ] With the viewer open on the Timer page, Space, N, Delete and Esc do nothing to the timer (Esc
+  closes the viewer).
