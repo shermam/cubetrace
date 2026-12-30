@@ -557,7 +557,7 @@ UTC day, and the panel says until when.
 `us-central1`) and the bucket `cubetrace-data` (Google Cloud Storage, `us-central1`), which is
 private and which only the functions' URLs write to. Each account reads and writes only its own
 documents (the Firestore rules, [`docs/DATA-MODEL.md`](docs/DATA-MODEL.md) §10), and its uploads go
-into its own folder of the bucket alone. Anyone can sign in, but until phase 6 of the
+into its own folder of the bucket alone. Anyone can sign in, but until phase 7 of the
 [plan](docs/PLAN.md) brings a consent flow and a way to delete one's data, the cloud is meant for
 the owner's own devices.
 

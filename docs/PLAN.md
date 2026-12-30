@@ -18,7 +18,8 @@ Status legend: ⬜ not started · 🟦 in progress (branch named) · 🟨 in rev
 | 3. Cloud | Firebase auth, session index, upload queue with signed URLs (R2 or GCS by configuration), budget alert, QA view across devices. | ✅ 0.3.0 (2026-10-02: T3.0–T3.6 merged and deployed; the tag from the GitHub UI on 2896591 or later). Follow-ups T3.6–T3.9 merged the same day (the installed app's sign-in, the cube's whole record, the 3D cube in the clip viewer, the diagnostics events), for 0.4.0 |
 | 4. Remote cameras | WebRTC pairing by QR, clock sync, remote cuts, clip transfer over the data channel. | ✅ 0.4.0 (2026-10-04: T4.0–T4.4, T4.2a and T4.2b merged and deployed; the tag from the GitHub UI on 16ad587). Open: #61 closes when a pairing stays converged for 20 minutes; the measured cells of `docs/DEVICES.md` |
 | 5. The rig's eyes and hands | The phone's picture at full size with its health, remote camera controls from the laptop, the host's capture latency measured per attempt, every phone's clips, the laptop's cameras more than one. | ✅ 0.5.0 (2026-10-15: T5.1–T5.3 on 10-09 and 10-15, T5.2a, T5.6 and T5.5 added from the first week's events and the owner's asks, T5.4; merged and deployed; the tag from the GitHub UI on c6e153b pending, v0.4.0's on 16ad587 too). Open: issue #67 until the "After T5" round; the cells of `docs/DEVICES.md` |
-| 6. Community | consent flow, quotas, delete-my-data, community mode. | ⬜ |
+| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | ⬜ board written 2026-12-30 |
+| 7. Community | consent flow, quotas, delete-my-data, community mode. | ⬜ |
 
 ## Phase 1 task board
 
@@ -3111,7 +3112,7 @@ tag by the owner.
 lockfile; the CHANGELOG's `## 0.5.0 — 2026-10-15` in the file's own style, with an empty Unreleased
 above it; the footer `cubetrace 0.5.0`. `README.md` "The desk rig" rewritten for four cameras with the
 heat routine, "Known limitations" updated (#67 open, #61 removed as closed, follow-ups (p)–(r)),
-consent moved to phase 6; `docs/MANUAL-TESTS.md` "After T5" (eight items) with the round report's
+consent moved to phase 7; `docs/MANUAL-TESTS.md` "After T5" (eight items) with the round report's
 items 5.4.1–5.4.8 (tests) and `docs/DIAGNOSTICS.md` "After T5"; `docs/DEVICES.md` with a "Phones as
 remote cameras" table (the Moto g60's row beside the ThinkPhone's) and the cells for the round to
 fill (the MacBook's latency over a session, the USB webcam, two cameras); `docs/USER-ACTIONS.md`'s
@@ -3141,9 +3142,238 @@ beside the host's) done by T4.3 and T5.1; for the round: the cause of #67, the T
 Pressure API and model string, whether the watchdog sees a mode the camera changes by itself, whether
 the MacBook encodes both cameras at 1080p30 beside two phone previews.
 
-## Phase 6
+## Phase 6 task board — all the eyes at once
 
-Outline only, written into a board when phase 5 ends: **Community** — the versioned consent flow
+**What phase 6 delivers.** Two asks of the owner on 2026-12-30, the day the dataset's first copy
+left the bucket (2,470 attempts in 29 sessions, 107 GiB, 2026-10-02 to 11-16): the clip viewer
+shows every camera of an attempt at once, a grid played as one picture, with the two buttons above
+it choosing the segment; and a native Android camera app, the phone's part of the rig reduced to
+what the rig needs of it (pair, keep the clock, record, cut, send), to reach the Moto g60's 120
+frames per second, which the browser's capture never gives (30 on that phone, `docs/DEVICES.md`; the
+USB webcam gives the laptop 60 since T5.5). A second g60 is on the owner's desk for it.
+
+**Decisions.**
+
+- **The grid plays the attempt's clock, not a video's.** Every clip's place on the host clock is
+  known: its first frame (`firstFrameHostMs` in the record, `t0HostMs` in its frames file,
+  `docs/DATA-MODEL.md` §7 and §9) and its camera's lag (`syncResidualMs`, the clapperboard's). The
+  picture of a clip at `t` seconds shows the world at `t0 + 1000·t − lag` on the host clock, so for
+  the world's instant `W` the clip stands at `t = (W − t0 + lag) / 1000`: one master clock `W`, the
+  players seeked to it, the cube following it. Nothing new in the records or the files: the grid is
+  a presentation of what is there.
+- **The native app is a camera and nothing else.** It speaks protocol version 1 as a phone of 0.5.0
+  does (`docs/RTC.md` §1), for the messages a camera of the rig exchanges, and the host tells it from
+  the web companion only by `hello.device.platform`. No timer, no cube, no scramble, no viewer, no
+  upload: the host uploads, as it does for every camera.
+- **Camera2, not CameraX, and the fps the HAL gives.** 120 fps is Camera2's constrained high-speed
+  session (`CameraConstrainedHighSpeedCaptureSession`: a fixed fps range from the high-speed list,
+  requests in bursts, two output surfaces, the 3A in auto); CameraX's high-speed path is experimental
+  and hides the per-frame results. The target fps is what the phone's HAL lists for 1920×1080 (N0
+  reads it), 60 of a normal session when it lists no high-speed range; a phone that lists neither is
+  not a camera for this app.
+- **The phone's clock is `SystemClock.elapsedRealtimeNanos()`**, in milliseconds as a float, for
+  `pong`, `state` and the frames' times, as the web companion's is `performance.timeOrigin +
+  performance.now()` (the host measures the offset either way, `docs/RTC.md` §4). A frame's time is
+  its `SENSOR_TIMESTAMP` when `SENSOR_INFO_TIMESTAMP_SOURCE` is `REALTIME` (the same clock); with
+  `UNKNOWN` the app records the capture results' arrival times fitted as the web capture fits them
+  (`arrival`, `docs/DATA-MODEL.md` §9) and says so in the frames file.
+- **Built where the Android SDK can be fetched.** The coordination container's proxy blocks the SDK's
+  and the Maven repositories' hosts; GitHub Actions builds the APK (`android.yml`, on every push that
+  touches `android/`), signed with a debug key, and the owner installs it with `adb install`. The app
+  lives in this repository, under `android/`, beside the protocol it implements; a repository of its
+  own can come later if the Gradle build weighs on the Node CI.
+- **Viability before parity.** N0 (the owner, ten minutes) decides the fps; N1, the capture alone,
+  decides whether the phone holds it for a session (heat, dropped frames, the encoder's throughput,
+  the light that 8 ms of exposure leave); N2 builds the companion's subset only once N1's soak test
+  passed. Found impossible at any step, the step's outcome says so and the phase stops there: a
+  native 60 is not worth N2 while the webcam gives 60.
+
+| Id | Task | Depends on | Status |
+|---|---|---|---|
+| T6.1 | `web`: the clip viewer as a grid played as one: two segment buttons, every camera's clip of the segment in a grid, one transport (play, pause, scrub, step, speed, the sound of one tile), the attempt's clock as the master, the cube following it | T5.5 | ⬜ |
+| N0 | the Moto g60's Camera2 capabilities, read with `adb shell dumpsys media.camera` by the owner: the high-speed configurations, the normal fps ranges and the timestamp source, into `docs/DEVICES.md` | — | ⬜ owner |
+| N1 | `android`: the capture alone: preview, recording at the camera's best fps with every frame's time, MP4 and frames files on the phone, the soak test and its report | N0 | ⬜ |
+| N2 | `android`: a camera of the rig: sign-in, pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N1 | ⬜ |
+| N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2 | ⬜ |
+
+Waves: T6.1 first (one agent); N0 by the owner meanwhile; N1 → N2 → N3, one agent at a time.
+
+### T6.1 — `web`: the clip viewer as a grid played as one
+
+Today the viewer shows one clip at a time, chosen among up to eight buttons ("Scramble · laptop",
+"Solve · phone-rear · moto g(60)", …), with the cube under it following that clip. The owner's ask:
+all the cameras at once, in sync, and only the segment to choose. Contract:
+
+(1) **The buttons.** Above the pictures, two buttons in a group, "Scramble" and "Solve"
+(`data-testid="clip-segment"`, `data-segment`, `aria-pressed`, as today), the solve chosen when it
+has a clip, the scramble otherwise; a segment with no clip at all has its button disabled, with a
+title saying so. The per-clip marks ("late", "in the cloud") move to the tiles.
+
+(2) **The grid.** Every clip of the chosen segment, one tile per camera, in the session's camera
+order (`cameras()`: the host's first, the phones after), one column on a phone-width viewport and two
+columns from the laptop's width, so that four cameras are a 2×2; one clip alone fills the width as
+today. A tile is its video (`<video>` with `playsinline`, `preload="auto"`, no native controls) and a
+caption: the camera's name (`nameOf`), the picture's size, the frame rate from the frames file's
+intervals (the median, one decimal) and the marks. A clip whose MP4 left the device (`local ===
+false`) is a tile with "In the cloud" and the caption, no video; one whose file cannot be read says
+the error in its tile; the others play on.
+
+(3) **The master clock.** `W`, the world's instant on the host clock. Each tile's wanted time is
+`(W − t0 + lag) / 1000` seconds, `t0` the clip's `firstFrameHostMs` and `lag` its `syncResidualMs`
+(0 when null; `motionLagMs` is not used here: the viewer shows what the record says the clips' lags
+are, as the moves list does). While playing, `W` advances with `performance.now()` times the speed,
+from a `requestAnimationFrame` loop; a tile is seeked when it stands more than half a frame of its
+own rate (the median of its `dtMs`) from its wanted time; a tile whose wanted time is before its
+first frame or after its last shows that frame, paused. A pure module, `clip-sync.ts` beside
+`clip-viewer.ts`, holds the arithmetic: the extent of a segment's clips on the host clock (the
+earliest first frame to the latest last frame), a tile's wanted time, whether it needs a seek, the
+step of a frame; tested on its own.
+
+(4) **The transport.** One row under the grid: play/pause (Space), a scrub bar over the extent
+(seeking every tile), a step of a frame back and forward (`,` and `.`: a frame of the fastest tile),
+the speed (0.25, 0.5, 1), and the sound: one tile's audio on, the laptop's clip by default (the raw
+microphone of T2.12), a select to choose another tile or none. The keys work while the dialog is
+open and no control has the focus, and the Timer's own Space, which arms an attempt, must not fire
+while it is. Clicking a move in the list seeks `W` to it (`seek`, as today but in world time).
+Playback ends paused at the extent's end.
+
+(5) **The cube.** `ClipCube` follows `W`: the moves and the gyro samples are placed on the host
+clock as today (`clipMoves`, `orientationAt`), but their reference is the segment's extent, not one
+clip, so `sync(seconds)` takes the time into the extent; everything else of T3.8 and T3.10 (the
+orientation, the mirror, the presets, the drag, "Re-zero", "Raw", the choice saved per camera)
+unchanged. The choice saved per camera is the first tile's camera (the host's), which the help line
+says.
+
+(6) **Reading.** The segment's clips are read together (`ATTEMPT_FILES`, as `read` does for one),
+their object URLs revoked when the segment changes or the dialog closes; the dialog opens on the
+solve with the tiles appearing as their files come, the transport enabled once every readable tile
+has `loadedmetadata`. Download unchanged (every clip of the attempt).
+
+(7) **Tests.** Unit: `clip-sync.ts` (the extent, the wanted times with and without lag, the seek
+rule at the tiles' own rates, the step); the component's spec updated and extended with the fakes it
+has (two buttons; a tile per camera; a cloud tile; the master clock driving the tiles' `currentTime`
+and the cube; the sound's select; the keys). End-to-end: `session-clips.spec.ts`,
+`remote-clips.spec.ts`, `recording.spec.ts`, `sync-check.spec.ts` and the helpers in
+`timer-views.ts` updated for the two buttons and the tiles, with a check that the tiles'
+`currentTime`s agree to within a frame after a seek and after a second of playing;
+`docs/MANUAL-TESTS.md`'s lines about the viewer's four or eight buttons rewritten (the T4.2 and T5.5
+items, "After T5").
+
+(8) **Docs.** `README.md`'s viewer paragraph, `docs/ARCHITECTURE.md` where it describes the viewer,
+`docs/CHANGELOG.md` (Unreleased). (9) **Nothing else.** No version bump, no new dependency, no change
+to the records or the files, `CUBE_TO_PLAYER` and the viewer's choice format unchanged; the
+single-clip view goes (a close look is the tile's own fullscreen, `requestFullscreen` on a double
+click).
+
+Acceptance: the owner records three solves in the rig (the two host cameras, a phone if at hand) and
+opens one: the solve plays in sync across the tiles, the cube's turns fall on the pictures' turns as
+before, the scramble button switches every tile, the keys work; `npm run lint && npm test && npm run
+build && npm run e2e` green; CI green.
+
+### N0 — the g60's Camera2 capabilities (the owner)
+
+With the Android platform tools installed (`brew install --cask android-platform-tools`), USB
+debugging on (Settings → About phone → tap "Build number" seven times → System → Developer options →
+USB debugging), the phone on a data cable and the prompt on it accepted:
+
+```
+adb devices
+adb shell dumpsys media.camera > g60-camera.txt
+grep -n -i -A6 'availableHighSpeedVideoConfigurations\|aeAvailableTargetFpsRanges\|timestampSource' g60-camera.txt
+```
+
+What decides: a high-speed configuration of 1920×1080 at [120, 120] (N1 at 120); else a normal
+range reaching 60 (N1 at 60, and the phase's go or no-go the owner's); else nothing.
+`android.sensor.info.timestampSource` (0 `UNKNOWN`, 1 `REALTIME`) decides the frames' clock (the
+decisions above). The three outputs go into `docs/DEVICES.md` under the Moto g60 and the whole file
+into `docs/devices/`.
+
+### N1 — `android`: the capture alone
+
+Scope: `android/` (Kotlin, Gradle with the current Android Gradle Plugin, minSdk 29, the current
+targetSdk), one module `app`, one Activity. Contract: (1) **Preview and session.** Camera2: the rear
+camera (`LENS_FACING_BACK`, the main one), a constrained high-speed session at 1920×1080 at the
+highest fps the HAL lists for that size when it lists one, else a normal session at the highest
+range; the preview on a `SurfaceTexture` of the app's own GL pipeline (rendered to the screen; the
+same texture downscaled to 64×36 and read back each frame gives the motion and sharpness metrics N2
+needs, so the pipeline is built here: the two surfaces of a high-speed session are this texture and
+the encoder's), the encoder on `MediaCodec`'s input surface. (2) **Recording.** H.264 (HEVC where
+the encoder's 1080p rate allows it, the choice logged), 12 Mbps at 120 fps (the web app's 4 Mbps are
+at 30), a keyframe every second, into MP4 files by `MediaMuxer` of 60 s each while Record is on;
+beside each file a frames file of schema 2 (`docs/DATA-MODEL.md` §9: `t0HostMs` here the phone's own
+clock, as the web companion's staged clips have it before the host converts them; `dtMs` from
+`SENSOR_TIMESTAMP`, rounded as the section says; `keyframes`; `arrival`; `app`), `camera:
+"phone-rear"`, `segment: "soak"`; a frame the encoder dropped shows as a double interval, never as an
+invented frame. (3) **The meter.** On screen and in a CSV per recording (`soak-<start>.csv`, a row
+per second): the fps the sensor timestamps say, the frames dropped (gaps over 1.5 intervals), the
+encoder's queue and its latency (input to output, the second's median and p95), the thermal status
+(`PowerManager.getCurrentThermalStatus` and its listener), the battery level, the GL read-back's
+cost. (4) **The soak.** Documented in `android/README.md`: 30 minutes of recording at the target fps
+on the g60 on its tripod, the cube under the ring light; what passes: no thermal status above
+`MODERATE`, under 0.1 % of the frames dropped, the encoder's p95 latency under 100 ms, the picture
+of a 10 tps burst without the blur the 30 fps clips have. (5) **Tests.** JVM (no device in CI): the
+frames file writer against `docs/DATA-MODEL.md` §9 (the rounding that never drifts), the gap
+detector, the CSV; the Gradle build and the tests in `android.yml`, which uploads the debug APK as
+an artifact of the run. (6) **Nothing else.** No sign-in, no network, no protocol; no change outside
+`android/` and the workflow but `docs/PLAN.md`'s status and `docs/DEVICES.md`'s cells (the owner's,
+after the soak).
+
+Acceptance: the APK from CI installs on the g60 (`adb install`); a 30-minute soak at the fps N0
+found, with its CSV and its files; the frames files parse with `cubetrace-ml`'s reader (`validate`),
+their fps read from the intervals; the owner's verdict on the picture.
+
+### N2 — `android`: a camera of the rig
+
+The companion's subset, over the capture of N1. Contract: (1) **Sign-in and pairing.** Firebase Auth
+with Google (the same account as the host; the Firebase project's Android app registered by the
+owner, `docs/USER-ACTIONS.md`), the pairing by the host's QR (scanned with the camera; ML Kit's
+barcode scanner or ZXing, the choice said) or by the typed code, the token and the peer documents as
+`docs/RTC.md` §5 and `docs/DATA-MODEL.md` §10 have them; the app leaves as the web companion does.
+(2) **The channel.** WebRTC's data channel from a maintained prebuilt libwebrtc
+(`io.github.webrtc-sdk:android` or `io.getstream:stream-webrtc-android`, the one chosen named with
+its version and why), the signaling as `webrtc.ts` does it; the messages of `docs/RTC.md` §1 as a
+camera sends and receives them: `hello` (`platform: "android"`, the installation id kept in the
+app's preferences, the model, `app`, the camera as `parseCameraInfo` reads it, with the fps N1
+records at), `pong` at once, `state` every 2 s (`thermal` from the thermal status: `ok` under
+`MODERATE`, `throttled` from it; `pressure` null; `fps`, `sharpness`, `battery`, `recording`,
+`pendingClips`, `latencyMs`), `thumbnail` every 2 s while `preview` is on, `clock` shown, `label`
+kept, `cut` with `cut-done` or `cut-failed`, the file transfer as the sender (`file-begin`,
+`file-chunk` with the 13-byte header, `file-done` with the CRC-32, `file-resume` honoured,
+`file-abort`), `clip-ack` (the staged clip deleted), `controls` with what Camera2 gives in the
+session's mode (in a high-speed session the 3A are auto: the controls reported as `none` or the auto
+mode, and `set-controls` answered `controls-failed` for what the mode cannot do), `sync-start` and
+`sync-stop` with `sync-motion` and `sync-meter` from the GL read-back's metrics, `leave`. (3) **The
+cuts.** A ring buffer of the encoder's output (two minutes at the recording's bit rate, in memory or
+in files), the cut of a window in the phone's clock (`fromRemoteMs`, `toRemoteMs`) at keyframe
+boundaries as the web capture cuts (`docs/RTC.md` §9: the window widened to the keyframe before, the
+start's truncation said in `clip`), muxed into an MP4 with its frames file, staged until `clip-ack`,
+offered again over each connection. (4) **Protocol fixtures shared with the TypeScript.** The message
+examples of `packages/rtc/src/protocol.test.ts` and the CRC-32 and chunk-header vectors of
+`crc32.test.ts` and `transfer.test.ts` exported into JSON under `packages/rtc/fixtures/` by a script,
+read by both test suites, so that the two implementations agree by test. (5) **The host.** No change
+expected; where one is needed (a bound on `fps` or `fpsNominal`, a field's range), it is small and
+in this task. (6) **Tests.** JVM: the codec against the fixtures, the transfer's sender with a fake
+channel (resume, abort, the CRC), the clock answers, the cut's window arithmetic; the manual round:
+the owner's first session with the laptop host and the native g60, in `docs/MANUAL-TESTS.md`
+("After N2"). (7) **Nothing else**: no upload, no timer, no sessions of its own; the protocol's
+version unchanged.
+
+Acceptance: a real session in the rig with the native g60 paired: its clips in the attempts' folders
+with frames files at the fps N1 found, `t0HostMs` converted by the host, the host's sync check of it
+passing with a lag in the range the web companion's gave on this phone (about 30 ms), the attempt
+uploaded with its files; CI green.
+
+### N3 — the host with a 120 fps camera, docs, `0.6.0`
+
+The host's bounds for a camera four times as fast (`MAX_MOTION_FRAMES` is 2 s at 120 fps and
+`MAX_CLIP_MOTION_FRAMES` 30 s: raised, or the metrics subsampled, with the sync check's own windows
+checked), `docs/DEVICES.md`'s cells for the native g60 (the measured lag, the soak), the desk rig's
+section in `README.md` with the second g60, "After N3" in `docs/MANUAL-TESTS.md`,
+`docs/CHANGELOG.md`, `0.6.0`.
+
+## Phase 7
+
+Outline only, written into a board when phase 6 ends: **Community** — the versioned consent flow
 (the TCLE and Plataforma Brasil's approval first), per-account quotas, delete-my-data (files and
 index entries), community mode, audio opt-in for others, the face-in-frame warning, pseudonymous
 ids, the dataset's license as a separate opt-in (§12 of the private design). The decisions of
