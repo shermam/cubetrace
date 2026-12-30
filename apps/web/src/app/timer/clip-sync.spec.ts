@@ -2,7 +2,9 @@ import type { VideoClip } from '@cubetrace/core';
 
 import {
   INTO_FRAME_MS,
+  MAX_TRIM,
   type TimedClip,
+  catchUpRate,
   clipTiming,
   clipsExtent,
   fastestClip,
@@ -100,6 +102,16 @@ describe('needsSeek', () => {
   it('while standing, whenever it is not there', () => {
     expect(needsSeek(1, 1.0004, 1000 / 30, false)).toBe(false);
     expect(needsSeek(1, 1.001, 1000 / 30, false)).toBe(true);
+  });
+});
+
+describe('catchUpRate', () => {
+  it('leaves the speed by a fifth at most, in hundredths, and not within an eighth of a frame', () => {
+    expect(catchUpRate(1, 1.004, 1000 / 30, 1)).toBe(1);
+    expect(catchUpRate(1, 1.03, 1000 / 30, 1)).toBe(1.1);
+    expect(catchUpRate(1.03, 1, 1000 / 30, 1)).toBe(0.9);
+    expect(catchUpRate(1, 3, 1000 / 30, 1)).toBe(1 + MAX_TRIM);
+    expect(catchUpRate(1, 1.015, 1000 / 30, 0.5)).toBe(0.55);
   });
 });
 

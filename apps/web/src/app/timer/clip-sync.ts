@@ -117,6 +117,40 @@ export function needsSeek(
   return Math.abs(seconds - wanted) * 1000 > (playing ? frameMs / 2 : STANDING_TOLERANCE_MS);
 }
 
+/**
+ * How long after a seek a playing clip is left to catch up by its rate ({@link catchUpRate}) before
+ * another seek, in ms. A seek of a playing video takes the browser tens of ms (it decodes from the
+ * keyframe before), while the clock goes on: the clip lands late by that much, more than half a
+ * frame, and seeking it again at once would do the same, for ever, the picture never playing.
+ */
+export const SETTLE_MS = 1500;
+
+/** The most a clip's rate leaves the speed to catch up: a fifth. */
+export const MAX_TRIM = 0.2;
+
+/** The time a clip aims to catch up in, in seconds, when that takes less than {@link MAX_TRIM}. */
+const CATCH_UP_SECONDS = 0.3;
+
+/**
+ * The playback rate that brings a clip playing at `seconds` to `wanted`, at `speed`: faster when it
+ * is behind, slower when ahead, by at most {@link MAX_TRIM}; the speed itself once it is within an
+ * eighth of a frame.
+ */
+export function catchUpRate(
+  seconds: number,
+  wanted: number,
+  frameMs: number,
+  speed: number,
+): number {
+  const behind = wanted - seconds;
+  if (Math.abs(behind) * 1000 <= frameMs / 8) {
+    return speed;
+  }
+  const trim = behind / speed / CATCH_UP_SECONDS;
+  // In steps of a hundredth: the rate is not set anew on every frame.
+  return speed * (1 + Math.round(Math.min(MAX_TRIM, Math.max(-MAX_TRIM, trim)) * 100) / 100);
+}
+
 /** The clip whose frames are the shortest: the one a step follows. Null without a clip. */
 export function fastestClip<T extends TimedClip>(clips: readonly T[]): T | null {
   return clips.reduce<T | null>(

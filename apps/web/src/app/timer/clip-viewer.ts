@@ -25,6 +25,7 @@ import {
   type VideoClip,
   type VideoSegment,
   type ViewerChoice,
+  clipHostMs,
   gyroTrack,
   isMirror,
   orientationAt,
@@ -47,7 +48,9 @@ import { formatBytes } from '../shared/format-bytes';
 import { ClipCube, type Orbit, cubePlayerOf } from './clip-cube';
 import {
   type ClipTiming,
+  SETTLE_MS,
   type TimedClip,
+  catchUpRate,
   clipTiming,
   clipsExtent,
   fastestClip,
@@ -116,6 +119,13 @@ export function inCameraOrder(
 
 /** The speeds the clips play at. */
 export const SPEEDS = [0.25, 0.5, 1] as const;
+
+/**
+ * How long the master clock follows the videos when they begin to play, in ms, before it leads them:
+ * they begin some tens of ms after they are asked to, in fits, and a clock that ran ahead of them
+ * would have each one seeked at every start.
+ */
+const START_MS = 300;
 
 /** What was read of a clip: its MP4 behind an object URL, and when its frames come. */
 interface ClipFile {
@@ -636,7 +646,7 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
         }
 
         video {
-          max-height: 34vh;
+          max-height: 28vh;
         }
       }
     }
@@ -1005,6 +1015,10 @@ export class ClipViewer {
   private frameHandle: number | null = null;
   /** Where the master clock was, in seconds, and `performance.now()` then: it runs on from there. */
   private anchor = { seconds: 0, nowMs: 0 };
+  /** The master clock follows the videos as they begin to play, until this time; null after it. */
+  private startBy: number | null = null;
+  /** The videos catching up by their rate since a seek while playing, and until when they may. */
+  private readonly settling = new Map<HTMLVideoElement, number>();
   /** The 3D cube, on the player element it was made for. */
   private cube: ClipCube | null = null;
   private cubeOn: HTMLElement | null = null;
@@ -1252,9 +1266,23 @@ export class ClipViewer {
       this.goTo(0, true);
     }
     this.playing.set(true);
-    this.setAnchor();
+    this.startBy = this.now() + START_MS;
     this.placeTiles();
     this.nextFrame();
+  }
+
+  /**
+   * Where the videos that play stand between them, in seconds into the extent: the mean of the world's
+   * instants they show; null when none has a picture, and there is nothing to wait for.
+   */
+  private whereTheyAre(): number | null {
+    const worldMs = this.worldMs();
+    const shown = this.loadedTiles()
+      .filter(({ tile }) => placeAt(tile, worldMs).inside)
+      .map(({ video, tile }) => clipHostMs(tile.clip, video.currentTime));
+    return shown.length === 0
+      ? null
+      : shown.reduce((sum, ms) => sum + (ms - this.fromMs()), 0) / shown.length / 1000;
   }
 
   /** Pauses, every tile then put where the master clock stopped. */
@@ -1266,6 +1294,8 @@ export class ClipViewer {
   /** Stops the master clock. */
   private halt(): void {
     this.playing.set(false);
+    this.startBy = null;
+    this.settling.clear();
     if (this.frameHandle !== null) {
       this.globals.cancelAnimationFrame?.(this.frameHandle);
       this.frameHandle = null;
@@ -1280,8 +1310,17 @@ export class ClipViewer {
     }
     this.frameHandle = request(() => {
       this.frameHandle = null;
-      const elapsed = (this.now() - this.anchor.nowMs) / 1000;
-      this.goTo(this.anchor.seconds + elapsed * this.speed(), false);
+      if (this.startBy === null) {
+        const elapsed = (this.now() - this.anchor.nowMs) / 1000;
+        this.goTo(this.anchor.seconds + elapsed * this.speed(), false);
+      } else {
+        const there = this.whereTheyAre();
+        this.goTo(Math.max(this.time(), there ?? 0), false);
+        if (there === null || this.now() >= this.startBy) {
+          this.startBy = null;
+          this.setAnchor();
+        }
+      }
       if (this.time() >= this.duration()) {
         this.pause();
       } else {
@@ -1343,38 +1382,61 @@ export class ClipViewer {
 
   /**
    * Every tile's video where the master clock puts it: playing along while it has a picture of that
-   * instant and seeked when it is not there (`needsSeek`), else paused on its first or last frame. A
-   * playing video already on its way to a seek is left to arrive.
+   * instant, else paused on its first or last frame; seeked when it is not there (`needsSeek`). A
+   * video seeked while it plays lands late, by the time the seek took, and then catches up by its
+   * rate rather than by seek after seek (`SETTLE_MS`).
    */
   private placeTiles(): void {
     const worldMs = this.worldMs();
-    const tiles = this.playable();
-    for (const { nativeElement: video } of this.videos()) {
-      const tile = tiles.find(({ clip }) => clip.file === video.dataset['file']);
-      if (tile?.loaded !== true) {
+    for (const { video, tile } of this.loadedTiles()) {
+      const { seconds, inside } = placeAt(tile, worldMs);
+      const { frameMs } = tile.timing;
+      if (!this.playing() || !inside) {
+        if (!video.paused) {
+          video.pause();
+        }
+        this.settling.delete(video);
+        if (needsSeek(video.currentTime, seconds, frameMs, false)) {
+          video.currentTime = seconds;
+        }
         continue;
       }
-      const { seconds, inside } = placeAt(tile, worldMs);
-      const playing = this.playing() && inside;
-      if (!playing && !video.paused) {
-        video.pause();
+      if (this.startBy === null && !video.seeking) {
+        this.keepUp(video, seconds, frameMs);
       }
-      if (
-        !(playing && video.seeking) &&
-        needsSeek(video.currentTime, seconds, tile.timing.frameMs, playing)
-      ) {
-        video.currentTime = seconds;
-      }
-      if (playing) {
+      if (video.paused && !video.ended) {
         if (video.playbackRate !== this.speed()) {
           video.playbackRate = this.speed();
         }
-        if (video.paused && !video.ended) {
-          video.play().catch(() => {
-            // Paused again before it began, or refused: the next frame of the clock asks again.
-          });
-        }
+        video.play().catch(() => {
+          // Refused, or paused again before it began: the clock's next frame asks again.
+        });
       }
+    }
+  }
+
+  /** The tiles whose video knows its length, each with its element. */
+  private loadedTiles(): { video: HTMLVideoElement; tile: ClipTile }[] {
+    const tiles = this.playable();
+    return this.videos().flatMap(({ nativeElement: video }) => {
+      const tile = tiles.find(({ clip }) => clip.file === video.dataset['file']);
+      return tile?.loaded === true ? [{ video, tile }] : [];
+    });
+  }
+
+  /** A playing video at its wanted time: seeked when it is away from it, or catching up by its rate. */
+  private keepUp(video: HTMLVideoElement, seconds: number, frameMs: number): void {
+    const now = this.now();
+    let rate = this.speed();
+    const until = this.settling.get(video);
+    if (until !== undefined && now < until) {
+      rate = catchUpRate(video.currentTime, seconds, frameMs, rate);
+    } else if (needsSeek(video.currentTime, seconds, frameMs, true)) {
+      video.currentTime = seconds;
+      this.settling.set(video, now + SETTLE_MS);
+    }
+    if (video.playbackRate !== rate) {
+      video.playbackRate = rate;
     }
   }
 

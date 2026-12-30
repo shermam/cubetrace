@@ -12,6 +12,7 @@ import { CURRENT_SESSION_KEY, SCRAMBLE_SOURCE, SessionService } from '../session
 import { SESSION_STORAGE } from '../session/session-storage';
 import { SESSION_A, testAttempt, testSession } from '../session/session-testing';
 import { SettingsService } from '../settings/settings-service';
+import { ClipViewing } from './clip-viewing';
 import { TWISTY_LOADER } from './scramble-view';
 import { TimerPage } from './timer-page';
 
@@ -264,6 +265,12 @@ describe('TimerPage', () => {
     press('x');
     TestBed.inject(ConnectDialogService).open('details');
     press('Escape');
+    TestBed.inject(ConnectDialogService).close();
+    // The clip viewer open (T6.1): the keys are the viewer's, wherever the focus is.
+    TestBed.inject(ClipViewing).open(1);
+    expect(press(' ').defaultPrevented).toBe(false);
+    press('Escape');
+    press('n');
     input.remove();
     expect(dnf).toHaveBeenCalledTimes(1);
     expect(advance).toHaveBeenCalledTimes(2);

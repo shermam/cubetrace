@@ -950,8 +950,11 @@ describe('ClipViewer', () => {
     expect(paused()).toEqual([true, false, true]);
     await pass(element, 300);
     expect(paused()).toEqual([false, false, true]);
-    expect(times()).toEqual([0.12, 0.3, 0]);
-    await pass(element, 700);
+    expect(times()).toEqual([0, 0.3, 0]);
+    // The laptop's begins late, and is seeked to its place.
+    await pass(element, 20);
+    expect(times()).toEqual([0.14, 0.32, 0]);
+    await pass(element, 680);
     expect(paused()).toEqual([false, false, false]);
     expect(times()).toEqual([0.82, 1, 0.24]);
 
@@ -967,6 +970,19 @@ describe('ClipViewer', () => {
     expect(times()).toEqual([0.905, 1.1, 0.34]);
     expect([seeks('laptop'), seeks('laptop-2')]).toEqual([before[0], before[1] + 1]);
 
+    // A seek that landed late is caught up by the rate, not by another seek; then the speed again.
+    behind('laptop-2', 0.09);
+    await pass(element, 0);
+    expect(seeks('laptop-2')).toBe(before[1] + 1);
+    expect(video(element, 'laptop-2').playbackRate).toBe(1.2);
+    await pass(element, 450);
+    expect(video(element, 'laptop-2').playbackRate).toBe(1);
+    expect(times()[1]).toBe(1.55);
+    // Still away after that: seeked again.
+    behind('laptop-2', 0.09);
+    await pass(element, 1200);
+    expect(seeks('laptop-2')).toBe(before[1] + 2);
+
     // To the end: the webcam's clip ended before; all stand on the last frames, paused.
     await pass(element, 60_000);
     expect(times()).toEqual([5.96, 2.98, 5.96]);
@@ -976,6 +992,20 @@ describe('ClipViewer', () => {
     // Play again: from the start.
     click(element, 'clip-play');
     expect(times()).toEqual([0, 0, 0]);
+  });
+
+  it('starts its clock with the videos: it follows them as they begin, then leads', async () => {
+    const element = await render();
+    click(element, 'clip-play');
+    // The video begins 70 ms after it is asked to: the grid is where it is, and seeks nothing.
+    fakeVideo(video(element)).time = -0.07;
+    await pass(element, 100);
+    expect(Number(scrub(element).value)).toBeCloseTo(0.03, 6);
+    await pass(element, 200);
+    expect(Number(scrub(element).value)).toBeCloseTo(0.23, 6);
+    await pass(element, 100);
+    expect(Number(scrub(element).value)).toBeCloseTo(0.33, 6);
+    expect(fakeVideo(video(element)).seeks).toEqual([]);
   });
 
   it('plays at the speed chosen, the videos too', async () => {
@@ -1109,6 +1139,7 @@ describe('ClipViewer', () => {
     expect(tile('phone-rear')).toMatch(/^The clip could not be played: /);
     expect(revoked).toHaveLength(1);
     click(element, 'clip-play');
+    await pass(element, 0);
     await pass(element, 300);
     expect(video(element).paused).toBe(false);
   });
