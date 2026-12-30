@@ -6,15 +6,33 @@ import org.junit.Test
 
 class SoakReportTest {
     private val good =
-        SoakReport(1800, 216_000, 215, 215.0 / 216_215, 2, Reading(20.0, 30.0), Reading(60.0, 80.0), 0)
+        SoakReport(
+            seconds = 1800,
+            error = null,
+            encodedFrames = 216_000,
+            droppedFrames = 215,
+            droppedShare = 215.0 / 216_215,
+            silentFrames = 0,
+            sensorDropped = 4,
+            worstThermal = 2,
+            worstHeadroom = null,
+            worstBatteryCelsius = 41.5,
+            encoderMs = Reading(20.0, 30.0),
+            sensorToOutputMs = Reading(60.0, 80.0),
+            checkedFrames = 54_000,
+            worstDifferenceMs = 0.004,
+        )
 
     @Test
     fun aGoodSoakPasses() {
         assertEquals(
-            List(4) { Verdict.PASS },
-            listOf(good.duration, good.thermal, good.drops, good.latency),
+            List(6) { Verdict.PASS },
+            listOf(good.completion, good.duration, good.thermal, good.drops, good.latency, good.times),
         )
-        assertEquals("PASS dropped: 215 of 216215 frames, 0.099 % (under 0.1 %)", good.lines()[2])
+        assertEquals(
+            "PASS dropped: 215 of 216215 frames, 0.099 % (under 0.1 %); 0 of them after the last frame",
+            good.lines()[3],
+        )
     }
 
     @Test
@@ -23,6 +41,16 @@ class SoakReportTest {
         assertEquals(Verdict.FAIL, good.copy(droppedShare = 0.001).drops)
         assertEquals(Verdict.FAIL, good.copy(encodedFrames = 0, droppedShare = 0.0).drops)
         assertEquals(Verdict.CHECK, good.copy(seconds = 600).duration)
+        assertEquals(Verdict.FAIL, good.copy(error = "No frame has come").completion)
+        assertEquals(Verdict.CHECK, good.copy(checkedFrames = 0).times)
+    }
+
+    @Test
+    fun aStatusOfNoneIsCoolOnlyOnAPhoneThatReportsHeat() {
+        val none = good.copy(worstThermal = 0)
+        assertEquals(Verdict.CHECK, none.thermal)
+        assertEquals(Verdict.PASS, none.copy(worstHeadroom = 0.6).thermal)
+        assertEquals(Verdict.FAIL, good.copy(worstThermal = 3, worstHeadroom = 0.6).thermal)
     }
 
     @Test

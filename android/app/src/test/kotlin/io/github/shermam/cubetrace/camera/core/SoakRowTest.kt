@@ -19,7 +19,9 @@ class SoakRowTest {
             encoderMs = Reading(21.04, 33.36),
             sensorToOutputMs = Reading(61.0, 73.25),
             thermal = 1,
+            thermalHeadroom = 0.625,
             batteryPercent = 87,
+            batteryCelsius = 36.4,
             readBacks = 30,
             readBackMs = Reading(1.234, 2.5),
             picture = PictureMetrics(1.5, 0.0312, 240.04),
@@ -32,7 +34,7 @@ class SoakRowTest {
             // A decimal comma would break the columns.
             Locale.setDefault(Locale.forLanguageTag("pt-BR"))
             assertEquals(
-                "12,123456789.1,119.99,120,0,118,2,6,21,33.4,61,73.3,1,light,87,30,1.23,2.5,1.5,0.0312,240",
+                "12,123456789.1,119.99,120,0,118,2,6,21,33.4,61,73.3,1,light,0.63,87,36.4,30,1.23,2.5,1.5,0.0312,240",
                 row.csv(),
             )
         } finally {
@@ -48,12 +50,14 @@ class SoakRowTest {
                 sensorFps = null,
                 encoderMs = none,
                 sensorToOutputMs = none,
+                thermalHeadroom = null,
                 batteryPercent = null,
+                batteryCelsius = null,
                 readBacks = 0,
                 readBackMs = none,
                 picture = null,
             )
-        assertEquals("12,123456789.1,,120,0,118,2,6,,,,,1,light,,0,,,,,", empty.csv())
+        assertEquals("12,123456789.1,,120,0,118,2,6,,,,,1,light,,,,0,,,,,", empty.csv())
         assertEquals(SoakRow.CSV_HEADER.split(",").size, empty.csv().split(",").size)
     }
 

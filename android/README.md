@@ -35,7 +35,8 @@ adb install -r app-debug.apk
 
 The preview fills the screen, with the status over it. The left button is the mode: on the g60,
 **1080p120** (the default) and **720p240**; a phone with no high-speed configuration for 1080p gets a
-normal session at its highest range instead. The right button is **Record**. Keep the app on the screen:
+normal session at its highest range instead. Only hardware encoders are used: a phone with none that
+takes the mode says so. The right button is **Record**. Keep the app on the screen:
 going to another app or locking the phone closes the camera and ends the recording (its files are kept).
 
 Each recording is a folder, `soak-<start>`, in the app's own storage:
@@ -61,9 +62,13 @@ A 1080p120 recording takes about 90 MB a minute, 2.7 GB for a soak; it stops by 
 
 ## The soak
 
+0. Ask whether the phone reports its heat at all, with it on the cable:
+   `adb shell dumpsys thermalservice`. It should say `HAL Ready: true` and list a temperature of the skin
+   (`mType=3`). Without them Android's thermal status is `none` whatever the heat, and says nothing: judge by
+   the battery's temperature, the drops and your hand.
 1. The g60 on its tripod over the desk, **on its charger** as in a session, the ring light on, the cube
    where it is solved; other apps closed, the case as in a session.
-2. Mode **1080p120**, Record, **30 minutes**. Solve during it, a few fast bursts (10 turns a second)
+2. Mode **1080p120**, Record, **a little over 30 minutes**. Solve during it, a few fast bursts (10 turns a second)
    among the solves. Then Stop, and wait for the report.
 3. Pull the folder. The same with **720p240** (ten minutes are enough to compare) once the phone is cool.
 
@@ -71,13 +76,18 @@ It passes when:
 
 | What | Limit | Where |
 |---|---|---|
-| Heat | no thermal status above `moderate` | `thermal`, the report |
+| Heat | no thermal status above `moderate`, on a phone that reports it | `thermal`, the report |
+| The stream | it lasts until you stop it: two seconds without a frame end the recording as failed | the report |
 | Dropped frames | under 0.1 % | `dropped`, the report |
 | The encoder's latency | p95 under 100 ms | the report |
 | The picture | a 10 tps burst without the blur of the 30 fps clips | your eyes, frame by frame |
 
-The report, on the screen and at the end of the log, says PASS, FAIL or CHECK for each of the first
-three. CHECK on the latency means that only the looser of its two measures is under the limit (below).
+The report, on the screen and at the end of the log, says PASS, FAIL or CHECK for each but the picture.
+CHECK is for you to judge: on the duration, under 30 minutes of frames; on the heat, a status that never left
+`none` on a phone that gave no thermal headroom either, so perhaps one that reports nothing (step 0); on the
+latency, only the approximate one of its two measures under the limit (below); on the frame times, no capture
+result to check them against. If the stream fell silent before the stop, the frames of the silence count as
+dropped.
 
 ## The CSV
 
@@ -86,20 +96,24 @@ Empty cells were not measured in that second.
 | Column | Meaning |
 |---|---|
 | `second`, `bootMs` | seconds since Record; the phone's clock (`SystemClock.elapsedRealtimeNanos()`), ms |
-| `sensorFps` | the frame rate the sensor's timestamps say |
-| `sensorFrames`, `sensorDropped` | capture results, and frames missing between them (gaps of over 1.5 intervals) |
-| `encodedFrames`, `dropped` | frames in the files, and frames missing between them, wherever they were lost: the soak's number |
-| `queueMax` | the most frames captured and not yet out of the encoder |
-| `encoderMedianMs`, `encoderP95Ms` | from a frame's capture result reaching the app to the frame out of the encoder |
+| `sensorFps` | the frame rate the sensor's timestamps say, from the measured capture results (one a burst, below) |
+| `sensorFrames`, `sensorDropped` | frames the capture results stand for, and frames missing between them; a loss inside a burst shows only in `dropped` |
+| `encodedFrames`, `dropped` | frames in the files, and frames missing between them (gaps of over 1.5 intervals), wherever they were lost: the soak's number |
+| `queueMax` | the most frames captured and not yet out of the encoder, seen as each burst's result comes |
+| `encoderMedianMs`, `encoderP95Ms` | from a measured capture result reaching the app to its frame out of the encoder: the last frame of each burst |
 | `sensorToOutputMedianMs`, `sensorToOutputP95Ms` | from the frame's `SENSOR_TIMESTAMP` to the frame out of the encoder |
-| `thermal`, `thermalName`, `batteryPercent` | `PowerManager`'s thermal status, 0 to 6; the battery |
+| `thermal`, `thermalName` | `PowerManager`'s thermal status, 0 to 6 |
+| `thermalHeadroom` | every 5 s, where Android 11 or newer gives one: 1 is the severe status |
+| `batteryPercent`, `batteryCelsius` | the battery's charge and temperature |
 | `readBacks`, `readBackMedianMs`, `readBackP95Ms` | pictures the GL pipeline scaled to 64 × 36 and read back, and the cost of each |
 | `motionMean`, `motionChanged`, `sharpness` | the second's means of the web capture's metrics on those pictures (another size: not comparable with the web's numbers) |
 
 **The two latencies.** The camera writes straight into the encoder's surface, so the moment a frame
 enters the encoder cannot be seen. The time from the sensor's timestamp includes the exposure and the
 camera's own pipeline: it is never less than the encoder's latency, so under 100 ms it passes for certain.
-The time from the capture result starts about when the buffer is handed over, and may be a little short.
+The time from the capture result is only near it: the result and the buffer reach their ends separately, so
+it can be short of the encoder's latency, or over it. It is taken on each burst's last frame alone, whose
+result is the measured one: on the others it would be short by up to 3 intervals at 120 fps and 7 at 240.
 
 ## What the high-speed session gives, and what it does not
 
@@ -108,18 +122,26 @@ Read in Android's own documentation and source; the g60 may add limits of its ow
 - **While recording, the preview gets 30 frames a second, not 120.** The burst that
   `createHighSpeedRequestList` makes for a preview and an encoder has the encoder in every request and the
   preview in the first alone, and a high-speed session takes no other requests. So the motion and
-  sharpness metrics are read back from every frame *the preview gets*: 30 a second at 1080p120 and at
-  720p240, all 60 in a normal session. N2's sync check has to know this.
+  sharpness metrics are read back from every frame *the preview gets*, while recording: 30 a second at
+  1080p120 and at 720p240, all 60 in a normal session. N2's sync check has to know this.
+- **Only one capture result in a burst is measured.** For such a burst the platform receives one real result
+  and turns it into one a request, their `SENSOR_TIMESTAMP`s counted back from the real one at the nominal
+  interval: 3 of 4 at 120 fps and 7 of 8 at 240 are made up. So the app does not time the frames by their
+  results. **A frame's time is the timestamp the camera gave its buffer**, which the encoder hands back as
+  the presentation time, and the measured results serve for three things: the clock (next), `arrival` in the
+  frames file (each burst's last frame), and a check, whose worst difference is in the report.
 - **The encoder's presentation times are on another clock.** Android puts the buffers of a video encoder on
   the monotonic clock, which stops while the phone sleeps, and `SENSOR_TIMESTAMP` is on the boot clock. The
-  app finds the constant between them by matching the first frames with their capture results, logs it, and
-  then gives every frame the `SENSOR_TIMESTAMP` of its own result.
+  app finds the constant between them by matching the first frames with the measured results, logs it, and
+  adds it to every presentation time.
 - **Manual controls.** The documentation of the constrained high-speed mode says that auto-exposure, auto
   white balance and continuous autofocus are forced on: no manual exposure time, sensitivity or focus. What
   it says keeps working: exposure compensation, the AE and AWB locks, the metering regions, the AF trigger,
   zoom and crop, and the torch.
 
-**To be tested on the g60**, none of it tried yet: whether the session opens at each mode, and goes between
+**To be tested on the g60**, none of it tried yet: whether the times inside a burst are each frame's own
+(`dtMs` should vary a little there as it does between bursts; exactly even ones would mean the camera itself
+makes them up); whether the session opens at each mode, and goes between
 the preview and the recording without a stall; the exposure the auto picks under the ring light (the log
 has it once a minute; at 120 fps it cannot be over 8.3 ms); whether the autofocus hunts during a solve;
 whether the AE and AWB locks and an AF trigger hold (this app sets none of them: everything is in auto).

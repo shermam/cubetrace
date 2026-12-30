@@ -6,23 +6,26 @@ data class SoakRow(
     val second: Int,
     /** The phone's clock (`elapsedRealtimeNanos`) at the row, ms. */
     val bootMs: Double,
-    /** The frame rate the sensor's timestamps say. */
+    /** The frame rate the measured results' timestamps say. */
     val sensorFps: Double?,
-    /** Capture results of the second, and the frames missing between them. */
+    /** Frames the capture results stand for, and the frames missing between them. */
     val sensorFrames: Int,
     val sensorDropped: Int,
     /** Frames out of the encoder and into the files, and the frames missing between them. */
     val encodedFrames: Int,
     val dropped: Int,
-    /** The most frames captured and not encoded yet, at any result of the second; null before the match. */
+    /** The most frames captured and not encoded yet, at any measured result; null before the match. */
     val queueMax: Int?,
-    /** From a frame's capture result reaching the app to the frame out of the encoder, ms. */
+    /** From a measured result reaching the app to its frame out of the encoder, ms. */
     val encoderMs: Reading,
     /** From the sensor's timestamp to the frame out of the encoder, ms: never less than the encoder's own. */
     val sensorToOutputMs: Reading,
     /** `PowerManager.THERMAL_STATUS_*`: 0 none, 1 light, 2 moderate, 3 severe and up. */
     val thermal: Int,
+    /** `PowerManager.getThermalHeadroom`: 1 is severe throttling; null when not reported (or not asked). */
+    val thermalHeadroom: Double?,
     val batteryPercent: Int?,
+    val batteryCelsius: Double?,
     /** Pictures the GL pipeline read back in the second, and what each cost, ms. */
     val readBacks: Int,
     val readBackMs: Reading,
@@ -45,7 +48,9 @@ data class SoakRow(
             cell(sensorToOutputMs.p95, 1),
             thermal.toString(),
             thermalName(thermal),
+            cell(thermalHeadroom, 2),
             batteryPercent?.toString().orEmpty(),
+            cell(batteryCelsius, 1),
             readBacks.toString(),
             cell(readBackMs.median, 2),
             cell(readBackMs.p95, 2),
@@ -59,7 +64,8 @@ data class SoakRow(
         const val CSV_HEADER =
             "second,bootMs,sensorFps,sensorFrames,sensorDropped,encodedFrames,dropped,queueMax," +
                 "encoderMedianMs,encoderP95Ms,sensorToOutputMedianMs,sensorToOutputP95Ms," +
-                "thermal,thermalName,batteryPercent,readBacks,readBackMedianMs,readBackP95Ms," +
+                "thermal,thermalName,thermalHeadroom,batteryPercent,batteryCelsius," +
+                "readBacks,readBackMedianMs,readBackP95Ms," +
                 "motionMean,motionChanged,sharpness"
 
         private fun cell(value: Double?, digits: Int): String = value?.let { decimal(it, digits) }.orEmpty()

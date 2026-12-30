@@ -175,7 +175,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
                 "dropped ${row.dropped}, in all ${decimal(droppedShare * 100, 3)} %",
                 "encoder ${reading(row.encoderMs)}, from the sensor ${reading(row.sensorToOutputMs)}, " +
                     "queue ${row.queueMax ?: "–"}",
-                "thermal ${thermalName(row.thermal)}, battery ${row.batteryPercent ?: "–"} %",
+                "thermal ${thermalName(row.thermal)}, battery ${row.batteryPercent ?: "–"} %, " +
+                    "${number(row.batteryCelsius, 1)} °C",
                 "read back ${row.readBacks}/s, ${reading(row.readBackMs)}",
                 "motion ${number(row.picture?.motionMean, 2)}, sharpness ${number(row.picture?.sharpness, 0)}",
             ).joinToString("\n")

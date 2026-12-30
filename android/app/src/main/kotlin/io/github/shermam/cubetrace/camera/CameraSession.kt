@@ -19,6 +19,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Range
 import android.view.Surface
+import io.github.shermam.cubetrace.camera.core.BurstResults
 import io.github.shermam.cubetrace.camera.core.CaptureMode
 import io.github.shermam.cubetrace.camera.core.FpsRange
 import io.github.shermam.cubetrace.camera.core.SizeListing
@@ -83,9 +84,9 @@ class RearCamera private constructor(
  * A high-speed session takes only the request lists that `createHighSpeedRequestList` makes. For a
  * recording it puts the encoder in every request of a burst and the preview in the first alone, so the
  * encoder gets the full rate and the preview 30 frames a second; there is no public way to have both
- * at the full rate. Each request then has a result of its own, with the sensor's own timestamp. With
- * the preview alone the platform makes up the results inside a burst from its last one, at the nominal
- * interval: another reason to time only the recording's frames.
+ * at the full rate. Such a burst has one real result, which the platform turns into one a request with
+ * timestamps made up at the nominal interval (BurstResults): only the real one is passed on, and a
+ * frame's own time is its buffer's timestamp, which the encoder hands back.
  */
 class CameraSession(
     private val manager: CameraManager,
@@ -100,8 +101,11 @@ class CameraSession(
         /** The session streams, its preview on. */
         fun onStreaming()
 
-        /** A recorded frame's result: its `SENSOR_TIMESTAMP`, and when it came, both ns. */
-        fun onRecordedFrame(timestampNs: Long, arrivalNs: Long)
+        /**
+         * A measured result of the recording: its `SENSOR_TIMESTAMP`, when it came, both ns, and how
+         * many frames it stands for, itself the last.
+         */
+        fun onRecordedResult(timestampNs: Long, arrivalNs: Long, frames: Int)
 
         /** The camera could not do something with a recorded frame. */
         fun onLostFrame(what: String)
@@ -112,7 +116,7 @@ class CameraSession(
         /** The camera is of no more use. */
         fun onCameraError(message: String)
 
-        /** The camera is closed: its surfaces are free. */
+        /** The camera is closed, and its surfaces free: they can be released here, on this thread. */
         fun onClosed()
     }
 
@@ -267,6 +271,7 @@ class CameraSession(
     /** One per repeating request, so that a frame's result says whether it was a recorded one. */
     private inner class FrameCallback(private val recording: Boolean) : CameraCaptureSession.CaptureCallback() {
         private var exposureSaidNs: Long? = null
+        private val bursts = BurstResults(mode.burst)
 
         override fun onCaptureCompleted(
             session: CameraCaptureSession,
@@ -275,8 +280,10 @@ class CameraSession(
         ) {
             if (!recording) return
             val arrivalNs = SystemClock.elapsedRealtimeNanos()
+            val frames = bursts.next(result.frameNumber)
+            if (frames == 0) return
             val timestampNs = result[CaptureResult.SENSOR_TIMESTAMP] ?: return
-            listener.onRecordedFrame(timestampNs, arrivalNs)
+            listener.onRecordedResult(timestampNs, arrivalNs, frames)
             val said = exposureSaidNs
             if (said == null || arrivalNs - said >= EXPOSURE_EVERY_NS) {
                 exposureSaidNs = arrivalNs

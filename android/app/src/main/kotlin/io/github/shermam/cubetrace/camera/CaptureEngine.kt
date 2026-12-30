@@ -1,6 +1,8 @@
 package io.github.shermam.cubetrace.camera
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.camera2.CameraManager
 import android.os.BatteryManager
 import android.os.Build
@@ -119,14 +121,14 @@ class CaptureEngine(
                     camera.realtimeTimestamps,
                     rotation,
                     header(start, rotation),
-                    { thermal },
-                    ::batteryPercent,
+                    ::phoneState,
                     RecorderEvents(folder),
                 )
         } catch (e: Exception) {
             listener.onRecordingError("The recording does not start: ${e.message}")
             return false
         }
+        gl.measuring = true
         session.setRecording(true)
         encoder.requestKeyframe()
         return true
@@ -134,17 +136,19 @@ class CaptureEngine(
 
     /** Stops the recording; `onFinished` follows when its files are closed. */
     fun stopRecording() {
+        gl.measuring = false
         if (!closing) session.setRecording(false)
         recorder?.stop()
     }
 
-    /** Closes the capture, its recording first; `onClosed` follows. */
+    /** Closes the capture, once its recording has its last frames; `onClosed` follows. */
     fun close() {
         if (closing) return
+        val recorded = recording
         stopRecording()
         closing = true
         power.removeThermalStatusListener(thermalListener)
-        session.close()
+        if (recorded) main.postDelayed(session::close, SoakRecorder.DRAIN_MS) else session.close()
     }
 
     private fun header(start: String, rotation: Int): List<String> =
@@ -155,9 +159,9 @@ class CaptureEngine(
                 if (mode.highSpeed) ", a constrained high-speed session" else "",
             "encoder: ${encoder.description}",
             if (camera.realtimeTimestamps) {
-                "frame times: SENSOR_TIMESTAMP, on the phone's clock (REALTIME)"
+                "frame times: on the phone's clock (a REALTIME timestamp source)"
             } else {
-                "frame times: SENSOR_TIMESTAMP (UNKNOWN source), put on the phone's clock by the arrival fit"
+                "frame times: put on the phone's clock by the arrival fit (an UNKNOWN timestamp source)"
             },
             "MP4 rotation: $rotation degrees",
             "battery ${batteryPercent()} %, thermal status ${thermalName(thermal)}",
@@ -166,12 +170,34 @@ class CaptureEngine(
     private fun batteryPercent(): Int? =
         battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
 
+    private fun phoneState(second: Int): SoakRecorder.PhoneState {
+        // The system refuses more than about one reading a second, and moves slowly.
+        val headroom =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && second % HEADROOM_EVERY_S == 0) {
+                power.getThermalHeadroom(0).toDouble().takeIf { it.isFinite() }
+            } else {
+                null
+            }
+        // The last battery broadcast, which the system keeps: tenths of a degree.
+        val tenths =
+            context
+                .registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        val celsius = tenths?.takeIf { it != Int.MIN_VALUE }?.let { it / 10.0 }
+        return SoakRecorder.PhoneState(thermal, headroom, batteryPercent(), celsius)
+    }
+
     private fun onPicture(metrics: PictureMetrics, costMs: Double) {
         recorder?.onPicture(metrics, costMs)
     }
 
     private fun onPartError(message: String) {
-        main.post { if (!closing) listener.onError(message) }
+        main.post {
+            if (!closing) {
+                recorder?.abort(message)
+                listener.onError(message)
+            }
+        }
     }
 
     private inner class CameraEvents : CameraSession.Listener {
@@ -182,8 +208,8 @@ class CaptureEngine(
             }
         }
 
-        override fun onRecordedFrame(timestampNs: Long, arrivalNs: Long) {
-            recorder?.onResult(timestampNs, arrivalNs)
+        override fun onRecordedResult(timestampNs: Long, arrivalNs: Long, frames: Int) {
+            recorder?.onResult(timestampNs, arrivalNs, frames)
         }
 
         override fun onLostFrame(what: String) {
@@ -197,11 +223,13 @@ class CaptureEngine(
         override fun onCameraError(message: String) = onPartError(message)
 
         override fun onClosed() {
+            // Both wait until the codec and the screen's surface are free: the next engine, which may
+            // open as soon as the listener hears, needs them.
+            encoder.release()
+            gl.release()
             main.post {
                 closing = true
                 power.removeThermalStatusListener(thermalListener)
-                encoder.release()
-                gl.release()
                 listener.onClosed()
             }
         }
@@ -228,6 +256,8 @@ class CaptureEngine(
     }
 
     companion object {
+        private const val HEADROOM_EVERY_S = 5
+
         val BUILD = AppBuild(BuildConfig.VERSION_NAME, BuildConfig.COMMIT)
 
         /** Where the recordings go: the app's own folder, which `adb pull` reads and no permission guards. */

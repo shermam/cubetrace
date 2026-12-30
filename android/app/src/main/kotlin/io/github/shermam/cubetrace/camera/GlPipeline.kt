@@ -18,7 +18,8 @@ import java.nio.ByteOrder
 
 /**
  * The preview's own pipeline: the camera writes into a `SurfaceTexture`, and every frame that comes is
- * drawn, scaled down to 64 × 36, and read back for its motion and sharpness, then drawn on the screen.
+ * drawn on the screen; while [measuring], it is first drawn scaled down to 64 × 36 and read back for its
+ * motion and sharpness.
  *
  * Which frames come is the camera's business: every one in a normal session, and one of each burst (30
  * a second) while a high-speed session records (CameraSession).
@@ -31,7 +32,7 @@ class GlPipeline(
     private val onError: (String) -> Unit,
 ) {
     private val worker = Worker("gl", Process.THREAD_PRIORITY_DISPLAY)
-    private val meter = PictureMeter(METRIC_WIDTH, METRIC_HEIGHT)
+    private var meter: PictureMeter? = null
     private val pixels = ByteBuffer.allocateDirect(METRIC_WIDTH * METRIC_HEIGHT * 4).order(ByteOrder.nativeOrder())
     private val luma = ByteArray(METRIC_WIDTH * METRIC_HEIGHT)
     private val matrix = FloatArray(16)
@@ -45,12 +46,19 @@ class GlPipeline(
     private var windowHeight = 0
     private var lastDrawnNs = 0L
     private var failed = false
+    private var released = false
 
     private var texture = 0
     private var framebuffer = 0
     private var screenProgram = 0
     private var metricProgram = 0
     private lateinit var surfaceTexture: SurfaceTexture
+
+    /**
+     * Whether the frames are read back: only while recording, since the preview alone gets every frame of
+     * a high-speed session, too many to wait for the GPU at each.
+     */
+    @Volatile var measuring = false
 
     /** Where the camera writes its preview. */
     val cameraSurface: Surface =
@@ -64,6 +72,7 @@ class GlPipeline(
     /** The screen's surface, or null when it goes: on return nothing draws into the old one. */
     fun setWindow(surface: Surface?, width: Int, height: Int) {
         worker.call {
+            if (released) return@call
             if (window != EGL14.EGL_NO_SURFACE) {
                 makeCurrent(offscreen)
                 EGL14.eglDestroySurface(display, window)
@@ -87,9 +96,13 @@ class GlPipeline(
         }
     }
 
-    /** Frees everything; the camera must no longer write into [cameraSurface]. */
+    /**
+     * Frees everything, and returns when it has: the screen's surface can then have another pipeline. The
+     * camera must no longer write into [cameraSurface].
+     */
     fun release() {
-        worker.post {
+        worker.call {
+            released = true
             surfaceTexture.setOnFrameAvailableListener(null)
             cameraSurface.release()
             surfaceTexture.release()
@@ -190,7 +203,7 @@ class GlPipeline(
         if (failed) return
         try {
             surfaceTexture.updateTexImage()
-            measure()
+            if (measuring) measure() else meter = null
             // At most the screen's own rate: in preview alone a high-speed session gives every frame here.
             val now = surfaceTexture.timestamp
             if (window != EGL14.EGL_NO_SURFACE && (now - lastDrawnNs >= SCREEN_INTERVAL_NS || now < lastDrawnNs)) {
@@ -224,6 +237,8 @@ class GlPipeline(
         val error = GLES30.glGetError()
         check(error == GLES30.GL_NO_ERROR) { "OpenGL error $error" }
         for (i in luma.indices) luma[i] = pixels.get(i * 4)
+        // A recording's first picture has none before it to have moved from.
+        val meter = meter ?: PictureMeter(METRIC_WIDTH, METRIC_HEIGHT).also { meter = it }
         onPicture(meter.measure(luma), costMs)
     }
 

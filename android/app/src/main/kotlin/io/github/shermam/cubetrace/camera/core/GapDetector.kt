@@ -2,7 +2,8 @@ package io.github.shermam.cubetrace.camera.core
 
 /**
  * Counts the frames missing from a series of frame times: a gap of over 1.5 nominal intervals misses
- * as many frames as whole intervals fit in it, less one.
+ * as many frames as whole intervals fit in it, less one. A time may stand for several frames, itself
+ * the last of them (a burst's result): the gap before it is then as many intervals longer.
  */
 class GapDetector(private val intervalNs: Long) {
     private var previousNs: Long? = null
@@ -13,15 +14,26 @@ class GapDetector(private val intervalNs: Long) {
     var dropped = 0L
         private set
 
-    /** Takes the next frame's time; the number of frames missing just before it. */
-    fun add(timestampNs: Long): Int {
+    /** Takes the next time, of the last of [count] frames; the number of frames missing before them. */
+    fun add(timestampNs: Long, count: Int = 1): Int {
         val previous = previousNs
         previousNs = timestampNs
-        frames += 1
+        frames += count
         if (previous == null) return 0
         val gap = timestampNs - previous
-        if (gap * 2 <= intervalNs * 3) return 0
-        val missing = maxOf(1L, (gap + intervalNs / 2) / intervalNs - 1).toInt()
+        if (gap * 2 <= intervalNs * (2 * count + 1)) return 0
+        val missing = maxOf(1L, (gap + intervalNs / 2) / intervalNs - count).toInt()
+        dropped += missing
+        return missing
+    }
+
+    /**
+     * The series ended [silenceNs] before it was meant to: the frames of that time are missing too. A
+     * silence within [graceNs] is the way a recording stops, and misses nothing.
+     */
+    fun end(silenceNs: Long, graceNs: Long): Long {
+        if (frames == 0L || silenceNs <= graceNs) return 0
+        val missing = silenceNs / intervalNs
         dropped += missing
         return missing
     }
@@ -33,25 +45,23 @@ class GapDetector(private val intervalNs: Long) {
 
 /** The frame rate a series of frame times says, a period at a time. */
 class RateMeter {
-    private var previousLastNs: Long? = null
-    private var firstNs: Long? = null
+    private var fromNs: Long? = null
     private var lastNs = 0L
     private var count = 0
 
-    fun add(timestampNs: Long) {
-        if (firstNs == null) firstNs = timestampNs
+    /** Takes the next time, of the last of [frames] frames. */
+    fun add(timestampNs: Long, frames: Int = 1) {
+        // The very first time only starts the count.
+        if (fromNs == null) fromNs = timestampNs else count += frames
         lastNs = timestampNs
-        count += 1
     }
 
     /** The rate of the frames since the last reading, from their own times; null of too few. */
     fun read(): Double? {
-        val first = firstNs ?: return null
-        val from = previousLastNs ?: first
-        val intervals = if (previousLastNs == null) count - 1 else count
-        previousLastNs = lastNs
-        firstNs = null
+        val from = fromNs ?: return null
+        val frames = count
         count = 0
-        return if (intervals < 1 || lastNs <= from) null else intervals * 1e9 / (lastNs - from)
+        fromNs = lastNs
+        return if (frames < 1 || lastNs <= from) null else frames * 1e9 / (lastNs - from)
     }
 }

@@ -88,9 +88,12 @@ class VideoEncoder(
         }
     }
 
-    /** Ends the encoder; the camera must no longer write into [surface]. */
+    /**
+     * Ends the encoder, and returns when it has: the hardware is then free for another one. The camera
+     * must no longer write into [surface].
+     */
     fun release() {
-        worker.post {
+        worker.call {
             runCatching { codec.stop() }
             codec.release()
             surface.release()

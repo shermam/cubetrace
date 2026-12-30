@@ -30,6 +30,30 @@ class GapDetectorTest {
     }
 
     @Test
+    fun aBurstsResultStandsForItsFrames() {
+        val gaps = GapDetector(interval)
+        for (k in 1..10L) assertEquals(0, gaps.add(k * 4 * interval, 4))
+        // A whole burst is missing, then a single frame.
+        assertEquals(4, gaps.add(48 * interval, 4))
+        assertEquals(1, gaps.add(53 * interval, 4))
+        assertEquals(48L, gaps.frames)
+        val rate = RateMeter()
+        for (k in 0..30L) rate.add(k * 32_000_000L, 4)
+        assertEquals(125.0, rate.read()!!, 1e-9)
+    }
+
+    @Test
+    fun aStreamThatFallsSilentMissesTheRest() {
+        val gaps = GapDetector(interval)
+        assertEquals(0L, gaps.end(60_000_000_000L, 500_000_000L))
+        for (k in 0 until 600L) gaps.add(k * interval)
+        assertEquals(0L, gaps.end(-20_000_000L, 500_000_000L))
+        assertEquals(0L, gaps.end(400_000_000L, 500_000_000L))
+        assertEquals(7200L, gaps.end(60_000_000_000L, 500_000_000L))
+        assertEquals(7200.0 / 7800, gaps.droppedShare, 1e-12)
+    }
+
+    @Test
     fun theRateIsTheTimestampsAcrossReadings() {
         val rate = RateMeter()
         assertNull(rate.read())

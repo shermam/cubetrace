@@ -20,6 +20,7 @@ class CaptureModeTest {
         assertEquals(listOf("1080p120", "720p240"), modes.map { it.label })
         assertEquals(listOf(true, true), modes.map { it.highSpeed })
         assertEquals(12_000_000, modes[0].bitRate)
+        assertEquals(listOf(4, 8), modes.map { it.burst })
     }
 
     @Test
@@ -37,8 +38,9 @@ class CaptureModeTest {
         val soft = EncoderListing("avc.sw", hevc = false, hardware = false, listsRate = true)
         val slow = EncoderListing("avc.slow", hevc = false, hardware = true, listsRate = false)
         val hevc = EncoderListing("hevc.hw", hevc = true, hardware = true, listsRate = true)
-        assertEquals(listOf(hevc, avc, slow, soft), encoderOrder(listOf(soft, slow, avc, hevc)))
+        assertEquals(listOf(hevc, avc, slow), encoderOrder(listOf(soft, slow, avc, hevc)))
         assertEquals(listOf(avc), encoderOrder(listOf(hevc.copy(listsRate = false), avc)))
+        assertEquals(emptyList<EncoderListing>(), encoderOrder(listOf(soft)))
         assertEquals(listOf(avc), encoderOrder(listOf(hevc.copy(hardware = false), avc)))
     }
 }

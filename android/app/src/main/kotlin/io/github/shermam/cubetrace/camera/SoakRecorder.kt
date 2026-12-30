@@ -20,13 +20,15 @@ import io.github.shermam.cubetrace.camera.core.thermalName
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 
 /**
  * One recording: its MP4 files of a minute each, a frames file beside each, the CSV of the meter's
  * seconds and the log, all in a folder of its own.
  *
  * Two threads: the writer has the muxer, so that a slow write never holds the encoder's callback; the
- * meter gives the encoded frames their sensor timestamps, writes a row a second, and writes a file's
+ * meter gives the encoded frames their times on the sensor's clock, writes a row a second, and writes a file's
  * frames file once the file is closed and every one of its frames has its time.
  */
 class SoakRecorder(
@@ -39,10 +41,17 @@ class SoakRecorder(
     /** Degrees clockwise to turn the picture upright (the MP4's rotation). */
     private val rotation: Int,
     header: List<String>,
-    private val thermalStatus: () -> Int,
-    private val batteryPercent: () -> Int?,
+    /** The phone's heat and battery, asked once a row with the row's second. */
+    private val phoneState: (Int) -> PhoneState,
     private val listener: Listener,
 ) {
+    class PhoneState(
+        val thermal: Int,
+        val headroom: Double?,
+        val batteryPercent: Int?,
+        val batteryCelsius: Double?,
+    )
+
     /** Called on the recorder's own threads. */
     interface Listener {
         fun onRow(row: SoakRow, droppedShare: Double, files: Int)
@@ -67,7 +76,9 @@ class SoakRecorder(
     private val startNs = SystemClock.elapsedRealtimeNanos()
     private val startUptimeMs = SystemClock.uptimeMillis()
     private val stopping = AtomicBoolean(false)
-    private val failed = AtomicBoolean(false)
+    private val failure = AtomicReference<String?>(null)
+
+    @Volatile private var stopNs = 0L
 
     // The writer's.
     private var segment: Segment? = null
@@ -81,6 +92,7 @@ class SoakRecorder(
     private val sensorGaps = GapDetector(mode.intervalNs)
     private val sensorRate = RateMeter()
     private var lastOutputPtsUs: Long? = null
+    private var lastOutputNs: Long? = null
     private var queueMax: Int? = null
     private val readBack = Samples()
     private var motionSum = 0.0
@@ -95,8 +107,12 @@ class SoakRecorder(
     private var second = 0
     private var segmentsClosed = 0
     private var lastFrameNs = Long.MIN_VALUE
-    private var unmatched = 0L
+    private var firstFrameNs: Long? = null
+    private var checked = 0L
+    private var worstDifferenceNs = 0L
     private var worstThermal = 0
+    private var worstHeadroom: Double? = null
+    private var worstCelsius: Double? = null
     private var sensorBefore = 0L
     private var sensorDroppedBefore = 0L
     private var encodedBefore = 0L
@@ -116,16 +132,16 @@ class SoakRecorder(
         meter.handler.postAtTime(::tick, startUptimeMs + 1000)
     }
 
-    /** A recorded frame's capture result. */
-    fun onResult(timestampNs: Long, arrivalNs: Long) {
+    /** A measured capture result, which stands for [frames] frames, itself the last. */
+    fun onResult(timestampNs: Long, arrivalNs: Long, frames: Int) {
         synchronized(lock) {
             matcher.addResult(timestampNs, arrivalNs)
-            sensorGaps.add(timestampNs)
-            sensorRate.add(timestampNs)
+            sensorGaps.add(timestampNs, frames)
+            sensorRate.add(timestampNs, frames)
             val last = lastOutputPtsUs
             if (last != null && matcher.baseNs != null) {
-                val queue = matcher.newerThan(matcher.sensorTime(last) + mode.intervalNs / 2)
-                queueMax = maxOf(queueMax ?: 0, queue)
+                val behindNs = timestampNs - matcher.sensorTime(last)
+                queueMax = maxOf(queueMax ?: 0, ((behindNs + mode.intervalNs / 2) / mode.intervalNs).toInt())
             }
         }
     }
@@ -149,6 +165,11 @@ class SoakRecorder(
 
     /** A frame out of the encoder. */
     fun onSample(sample: EncodedSample) {
+        // Here and not when written: a slow file is not the encoder's queue.
+        synchronized(lock) {
+            lastOutputPtsUs = sample.ptsUs
+            lastOutputNs = sample.outputNs
+        }
         writer.post { write(sample) }
     }
 
@@ -171,7 +192,9 @@ class SoakRecorder(
 
     /** Closes the files, once the frames still in the encoder have come; `onFinished` follows. */
     fun stop() {
-        if (!stopping.compareAndSet(false, true)) return
+        if (stopping.get()) return
+        stopNs = SystemClock.elapsedRealtimeNanos()
+        stopping.set(true)
         writer.handler.postDelayed({
             closeSegment()
             meter.post(::finish)
@@ -180,7 +203,7 @@ class SoakRecorder(
     }
 
     private fun write(sample: EncodedSample) {
-        if (failed.get()) return
+        if (failure.get() != null) return
         try {
             val current = segment
             if (sample.key && (current == null || sample.ptsUs - current.firstPtsUs >= SEGMENT_US)) {
@@ -201,7 +224,6 @@ class SoakRecorder(
             open.muxer.writeSampleData(open.track, ByteBuffer.wrap(sample.data), info)
             open.written += 1
             synchronized(lock) {
-                lastOutputPtsUs = sample.ptsUs
                 pending += Encoded(open, sample.ptsUs, sample.key, sample.outputNs)
             }
         } catch (e: Exception) {
@@ -239,8 +261,13 @@ class SoakRecorder(
 
     private fun stem(index: Int) = "$CAMERA.$SEGMENT.${index.toString().padStart(3, '0')}"
 
+    /** The capture itself failed, and is being closed: the report is to say so. */
+    fun abort(message: String) {
+        if (failure.compareAndSet(null, message)) note(message)
+    }
+
     private fun fail(message: String) {
-        if (!failed.compareAndSet(false, true)) return
+        if (!failure.compareAndSet(null, message)) return
         note(message)
         listener.onRecordingError(message)
     }
@@ -250,6 +277,11 @@ class SoakRecorder(
         row(final = false)
         val next = startUptimeMs + (second + 1) * 1000L
         meter.handler.postAtTime(::tick, next)
+        val nowNs = SystemClock.elapsedRealtimeNanos()
+        val lastNs = synchronized(lock) { lastOutputNs } ?: (startNs + START_NS)
+        if (nowNs - lastNs > STALL_NS) {
+            fail("No frame has come out of the encoder for ${(nowNs - lastNs) / 1_000_000_000} s.")
+        }
         if (folder.usableSpace < MIN_FREE_BYTES) fail("The storage is nearly full.")
     }
 
@@ -258,10 +290,11 @@ class SoakRecorder(
         val encoder = Samples()
         val sensor = Samples()
         val nowNs = SystemClock.elapsedRealtimeNanos()
-        val thermal = thermalStatus()
-        worstThermal = maxOf(worstThermal, thermal)
-        val battery = batteryPercent()
         second += 1
+        val phone = phoneState(second)
+        worstThermal = maxOf(worstThermal, phone.thermal)
+        worstHeadroom = listOfNotNull(worstHeadroom, phone.headroom).maxOrNull()
+        worstCelsius = listOfNotNull(worstCelsius, phone.batteryCelsius).maxOrNull()
         val row: SoakRow
         val files: Int
         synchronized(lock) {
@@ -279,8 +312,10 @@ class SoakRecorder(
                     queueMax = queueMax,
                     encoderMs = encoder.read(),
                     sensorToOutputMs = sensor.read(),
-                    thermal = thermal,
-                    batteryPercent = battery,
+                    thermal = phone.thermal,
+                    thermalHeadroom = phone.headroom,
+                    batteryPercent = phone.batteryPercent,
+                    batteryCelsius = phone.batteryCelsius,
                     readBacks = pictures,
                     readBackMs = readBack.read(),
                     picture =
@@ -313,14 +348,17 @@ class SoakRecorder(
         listener.onRow(row, encodedGaps.droppedShare, files)
     }
 
-    /** Gives the pending frames their results' timestamps, in order; those whose result may still come wait. */
+    /**
+     * Puts the pending frames' presentation times on the sensor's clock, in order; a frame waits while a
+     * measured result of its own may still come, for its arrival and to check the time against.
+     */
     private fun resolve(nowNs: Long, final: Boolean, encoder: Samples, sensor: Samples) {
         if (matcher.baseNs == null && pending.isNotEmpty()) {
             val found = matcher.chooseBase(pending.map { it.ptsUs })
             if (!found && (final || nowNs - pending.first().outputNs > BASE_WAIT_NS)) matcher.assumeBase()
             matcher.baseNs?.let {
                 note(
-                    "presentation times are the sensor's timestamps less ${it / 1e6} ms" +
+                    "presentation times are the sensor's clock less ${it / 1e6} ms" +
                         if (found) "" else " (assumed: the capture results do not match them)",
                 )
             }
@@ -329,15 +367,19 @@ class SoakRecorder(
         while (pending.isNotEmpty()) {
             val frame = pending.first()
             val match = matcher.match(frame.ptsUs)
-            if (match == null && !final && nowNs - frame.outputNs < RESULT_WAIT_NS) break
+            if (match == null && !matcher.covers(frame.ptsUs) && !final && nowNs - frame.outputNs < RESULT_WAIT_NS) break
             pending.removeFirst()
-            if (match == null) unmatched += 1
-            // Without its result, the buffer's own timestamp: the sensor's too, to some µs.
-            val timestampNs = maxOf(match?.timestampNs ?: matcher.sensorTime(frame.ptsUs), lastFrameNs + 1)
+            // The buffer's own timestamp for every frame: a burst has one measured result only.
+            val timestampNs = matcher.sensorTime(frame.ptsUs)
+            if (firstFrameNs == null) firstFrameNs = timestampNs
             lastFrameNs = timestampNs
             encodedGaps.add(timestampNs)
             frame.segment.frames += TimedFrame(timestampNs, frame.key, match?.arrivalNs)
-            if (match != null) encoder.add((frame.outputNs - match.arrivalNs) / 1e6)
+            if (match != null) {
+                encoder.add((frame.outputNs - match.arrivalNs) / 1e6)
+                checked += 1
+                worstDifferenceNs = maxOf(worstDifferenceNs, abs(match.timestampNs - timestampNs))
+            }
             if (phoneClock) sensor.add((frame.outputNs - timestampNs) / 1e6)
         }
         if (lastFrameNs != Long.MIN_VALUE) matcher.forgetBefore(lastFrameNs - KEEP_NS)
@@ -366,18 +408,27 @@ class SoakRecorder(
     }
 
     private fun finish() {
-        val seconds = ((SystemClock.elapsedRealtimeNanos() - startNs) / 1_000_000_000).toInt()
         row(final = true)
+        // A stream that fell silent before the stop lost the frames of its silence.
+        val lastNs = synchronized(lock) { lastOutputNs }
+        val silent = if (lastNs == null) 0L else encodedGaps.end(stopNs - lastNs, STOP_GRACE_NS)
+        val seconds = firstFrameNs?.let { ((lastFrameNs - it + mode.intervalNs) / 1_000_000_000).toInt() } ?: 0
         val report =
             SoakReport(
                 seconds = seconds,
+                error = failure.get(),
                 encodedFrames = encodedGaps.frames,
                 droppedFrames = encodedGaps.dropped,
                 droppedShare = encodedGaps.droppedShare,
+                silentFrames = silent,
+                sensorDropped = synchronized(lock) { sensorGaps.dropped },
                 worstThermal = worstThermal,
+                worstHeadroom = worstHeadroom,
+                worstBatteryCelsius = worstCelsius,
                 encoderMs = allEncoder.read(),
                 sensorToOutputMs = allSensor.read(),
-                unmatched = unmatched,
+                checkedFrames = checked,
+                worstDifferenceMs = worstDifferenceNs / 1e6,
             )
         report.lines().forEach(::note)
         synchronized(lock) { lost }.let { if (it > 0) note("captures or buffers the camera lost: $it") }
@@ -390,22 +441,28 @@ class SoakRecorder(
         }
     }
 
-    private companion object {
-        const val CAMERA = "phone-rear"
-        const val SEGMENT = "soak"
+    companion object {
+        private const val CAMERA = "phone-rear"
+        private const val SEGMENT = "soak"
 
         /** A minute a file, begun at the first keyframe after it (or just before: they come every second). */
-        const val SEGMENT_US = 59_500_000L
+        private const val SEGMENT_US = 59_500_000L
 
         /** For the frames already shot to come out of the encoder when recording stops. */
         const val DRAIN_MS = 1000L
-        const val RESULT_WAIT_NS = 1_000_000_000L
-        const val BASE_WAIT_NS = 5_000_000_000L
-        const val KEEP_NS = 1_000_000_000L
-        const val MIN_FREE_BYTES = 300_000_000L
+        private const val RESULT_WAIT_NS = 1_000_000_000L
+        private const val BASE_WAIT_NS = 5_000_000_000L
+        private const val KEEP_NS = 1_000_000_000L
+        /** No frame for this long is a stream that died, and the first second is the session's to turn. */
+        private const val STALL_NS = 2_000_000_000L
+        private const val START_NS = 1_000_000_000L
+
+        /** The silence before a stop that is only its way of ending. */
+        private const val STOP_GRACE_NS = 500_000_000L
+        private const val MIN_FREE_BYTES = 300_000_000L
 
         /** `elapsedRealtimeNanos − nanoTime`, from the closest of some readings of the two. */
-        fun clockDifference(): Long {
+        private fun clockDifference(): Long {
             var best = Long.MAX_VALUE
             var difference = 0L
             repeat(10) {
