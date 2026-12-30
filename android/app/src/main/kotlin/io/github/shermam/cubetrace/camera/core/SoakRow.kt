@@ -14,8 +14,8 @@ data class SoakRow(
     /** Frames out of the encoder and into the files, and the frames missing between them. */
     val encodedFrames: Int,
     val dropped: Int,
-    /** The most frames captured and not encoded yet, at any result of the second. */
-    val queueMax: Int,
+    /** The most frames captured and not encoded yet, at any result of the second; null before the match. */
+    val queueMax: Int?,
     /** From a frame's capture result reaching the app to the frame out of the encoder, ms. */
     val encoderMs: Reading,
     /** From the sensor's timestamp to the frame out of the encoder, ms: never less than the encoder's own. */
@@ -38,7 +38,7 @@ data class SoakRow(
             sensorDropped.toString(),
             encodedFrames.toString(),
             dropped.toString(),
-            queueMax.toString(),
+            queueMax?.toString().orEmpty(),
             cell(encoderMs.median, 1),
             cell(encoderMs.p95, 1),
             cell(sensorToOutputMs.median, 1),

@@ -1,0 +1,121 @@
+# cubetrace camera (Android)
+
+A native camera for the desk rig, for the 120 frames a second that the browser's capture never gives
+on the Moto g60 (`docs/DEVICES.md`). This is its first step, N1 of `docs/PLAN.md`: **the capture
+alone**. It previews, records at the camera's best rate with every frame's time, and measures itself
+while it does (the soak). No sign-in, no network, no protocol: those are N2, and only if the soak passes.
+
+## Build
+
+JDK 17 or newer and the Android SDK (platform 37.0, build-tools 37.0.0; Gradle downloads what is missing
+once the licenses are accepted). Point the build at the SDK with `ANDROID_HOME`, or with
+`sdk.dir=/path/to/sdk` in `android/local.properties` (not committed). Then, in `android/`:
+
+```
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+The APK is `app/build/outputs/apk/debug/app-debug.apk`. The workflow `android.yml` does the same on
+every push that touches `android/` and keeps the APK as the run's artifact `cubetrace-camera-debug`.
+Its version is the root `package.json`'s, and the commit it was built from goes into every file.
+
+## Install
+
+USB debugging on, the phone on a data cable (`docs/PLAN.md`, N0):
+
+```
+adb install -r app-debug.apk
+```
+
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE` means the installed one was signed with another machine's debug key
+(each CI run has its own). Pull the recordings first, because uninstalling deletes them, then
+`adb uninstall io.github.shermam.cubetrace.camera` and install again.
+
+## Use
+
+The preview fills the screen, with the status over it. The left button is the mode: on the g60,
+**1080p120** (the default) and **720p240**; a phone with no high-speed configuration for 1080p gets a
+normal session at its highest range instead. The right button is **Record**. Keep the app on the screen:
+going to another app or locking the phone closes the camera and ends the recording (its files are kept).
+
+Each recording is a folder, `soak-<start>`, in the app's own storage:
+
+| File | What it is |
+|---|---|
+| `phone-rear.soak.000.mp4`, `.001.mp4`, … | the video, a minute each, begun at a keyframe; no sound |
+| `phone-rear.soak.000.frames.json`, … | its frames' times, `docs/DATA-MODEL.md` §9 |
+| `soak-<start>.csv` | the meter, a row a second |
+| `soak-<start>.log` | the phone, the camera, the encoder chosen and why, the exposure once a minute, and the report |
+
+```
+adb pull /sdcard/Android/data/io.github.shermam.cubetrace.camera/files/soaks
+```
+
+A 1080p120 recording takes about 90 MB a minute, 2.7 GB for a soak; it stops by itself when under
+300 MB are free.
+
+## The soak
+
+1. The g60 on its tripod over the desk, **on its charger** as in a session, the ring light on, the cube
+   where it is solved; other apps closed, the case as in a session.
+2. Mode **1080p120**, Record, **30 minutes**. Solve during it, a few fast bursts (10 turns a second)
+   among the solves. Then Stop, and wait for the report.
+3. Pull the folder. The same with **720p240** (ten minutes are enough to compare) once the phone is cool.
+
+It passes when:
+
+| What | Limit | Where |
+|---|---|---|
+| Heat | no thermal status above `moderate` | `thermal`, the report |
+| Dropped frames | under 0.1 % | `dropped`, the report |
+| The encoder's latency | p95 under 100 ms | the report |
+| The picture | a 10 tps burst without the blur of the 30 fps clips | your eyes, frame by frame |
+
+The report, on the screen and at the end of the log, says PASS, FAIL or CHECK for each of the first
+three. CHECK on the latency means that only the looser of its two measures is under the limit (below).
+
+## The CSV
+
+Empty cells were not measured in that second.
+
+| Column | Meaning |
+|---|---|
+| `second`, `bootMs` | seconds since Record; the phone's clock (`SystemClock.elapsedRealtimeNanos()`), ms |
+| `sensorFps` | the frame rate the sensor's timestamps say |
+| `sensorFrames`, `sensorDropped` | capture results, and frames missing between them (gaps of over 1.5 intervals) |
+| `encodedFrames`, `dropped` | frames in the files, and frames missing between them, wherever they were lost: the soak's number |
+| `queueMax` | the most frames captured and not yet out of the encoder |
+| `encoderMedianMs`, `encoderP95Ms` | from a frame's capture result reaching the app to the frame out of the encoder |
+| `sensorToOutputMedianMs`, `sensorToOutputP95Ms` | from the frame's `SENSOR_TIMESTAMP` to the frame out of the encoder |
+| `thermal`, `thermalName`, `batteryPercent` | `PowerManager`'s thermal status, 0 to 6; the battery |
+| `readBacks`, `readBackMedianMs`, `readBackP95Ms` | pictures the GL pipeline scaled to 64 × 36 and read back, and the cost of each |
+| `motionMean`, `motionChanged`, `sharpness` | the second's means of the web capture's metrics on those pictures (another size: not comparable with the web's numbers) |
+
+**The two latencies.** The camera writes straight into the encoder's surface, so the moment a frame
+enters the encoder cannot be seen. The time from the sensor's timestamp includes the exposure and the
+camera's own pipeline: it is never less than the encoder's latency, so under 100 ms it passes for certain.
+The time from the capture result starts about when the buffer is handed over, and may be a little short.
+
+## What the high-speed session gives, and what it does not
+
+Read in Android's own documentation and source; the g60 may add limits of its own.
+
+- **While recording, the preview gets 30 frames a second, not 120.** The burst that
+  `createHighSpeedRequestList` makes for a preview and an encoder has the encoder in every request and the
+  preview in the first alone, and a high-speed session takes no other requests. So the motion and
+  sharpness metrics are read back from every frame *the preview gets*: 30 a second at 1080p120 and at
+  720p240, all 60 in a normal session. N2's sync check has to know this.
+- **The encoder's presentation times are on another clock.** Android puts the buffers of a video encoder on
+  the monotonic clock, which stops while the phone sleeps, and `SENSOR_TIMESTAMP` is on the boot clock. The
+  app finds the constant between them by matching the first frames with their capture results, logs it, and
+  then gives every frame the `SENSOR_TIMESTAMP` of its own result.
+- **Manual controls.** The documentation of the constrained high-speed mode says that auto-exposure, auto
+  white balance and continuous autofocus are forced on: no manual exposure time, sensitivity or focus. What
+  it says keeps working: exposure compensation, the AE and AWB locks, the metering regions, the AF trigger,
+  zoom and crop, and the torch.
+
+**To be tested on the g60**, none of it tried yet: whether the session opens at each mode, and goes between
+the preview and the recording without a stall; the exposure the auto picks under the ring light (the log
+has it once a minute; at 120 fps it cannot be over 8.3 ms); whether the autofocus hunts during a solve;
+whether the AE and AWB locks and an AF trigger hold (this app sets none of them: everything is in auto).
+A normal session at 60 fps is where the manual exposure and focus of the g60 would work.
