@@ -12,6 +12,7 @@ import {
   signal,
   untracked,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import {
   type AttemptRecord,
@@ -22,12 +23,12 @@ import {
   type Quat,
   VIEWER_DEFAULT,
   type VideoClip,
+  type VideoSegment,
   type ViewerChoice,
-  clipHostMs,
-  clipSeconds,
   gyroTrack,
   isMirror,
   orientationAt,
+  parseFrames,
   parseGyro,
   referenceAt,
   shownOrientation,
@@ -44,45 +45,106 @@ import { downloadBlob, downloadJson } from '../shared/download';
 import { errorMessage } from '../shared/error-message';
 import { formatBytes } from '../shared/format-bytes';
 import { ClipCube, type Orbit, cubePlayerOf } from './clip-cube';
+import {
+  type ClipTiming,
+  type TimedClip,
+  clipTiming,
+  clipsExtent,
+  fastestClip,
+  needsSeek,
+  nominalTiming,
+  placeAt,
+  stepFrom,
+} from './clip-sync';
 import { ClipViewing } from './clip-viewing';
 import { TWISTY_LOADER } from './twisty-loader';
 
-/** A move as the viewer lists it: its time into the clip. */
+/** A move as the viewer lists it: its time into the segment's extent. */
 export interface ClipMove {
   readonly m: string;
-  /** From the clip's first frame, in seconds: where the video shows it (the camera's lag applied). */
+  /** From the extent's start (`Extent.fromMs`), in seconds: where the pictures show it. */
   readonly seconds: number;
   readonly hostMs: number;
 }
 
 /**
- * The moves of `record` in the segment of `clip`, timed from the clip's first frame, where the
- * picture shows them (`clipSeconds`: the camera's lag later than their host times).
+ * The moves of `record` in `segment`, timed from the world's instant `fromMs` on the host clock, the
+ * start of the segment's extent. The cameras' lags are in the tiles' own times (`placeAt`), so that
+ * every picture shows a move at the move's own time.
  */
-export function clipMoves(record: AttemptRecord, clip: VideoClip): ClipMove[] {
+export function clipMoves(
+  record: AttemptRecord,
+  segment: VideoSegment,
+  fromMs: number,
+): ClipMove[] {
   return record.moves
-    .filter((move) => move.phase === clip.segment)
+    .filter((move) => move.phase === segment)
     .map((move) => ({
       m: move.m,
-      seconds: clipSeconds(clip, move.hostMs),
+      seconds: (move.hostMs - fromMs) / 1000,
       hostMs: move.hostMs,
     }));
 }
 
-/**
- * The move shown at `seconds` into the clip: the last one made at or before the host time the
- * picture shows then ({@link clipHostMs}); −1 before the first.
- */
-export function moveAt(moves: readonly ClipMove[], clip: VideoClip, seconds: number): number {
-  const hostMs = clipHostMs(clip, seconds);
+/** The move shown at the world's instant `worldMs`: the last one made by then; −1 before the first. */
+export function moveAt(moves: readonly ClipMove[], worldMs: number): number {
   let at = -1;
   for (const [index, move] of moves.entries()) {
-    if (move.hostMs > hostMs) {
+    if (move.hostMs > worldMs) {
       break;
     }
     at = index;
   }
   return at;
+}
+
+/**
+ * `clips` in the order of the session's cameras (`session.json`'s `cameras`): the host's own first,
+ * the phones after; a camera the session does not list goes with the host's, after them, in the
+ * record's order.
+ */
+export function inCameraOrder(
+  clips: readonly VideoClip[],
+  cameras: readonly CameraInfo[],
+): VideoClip[] {
+  const rank = (clip: VideoClip): number => {
+    const at = cameras.findIndex((camera) => camera.label === clip.camera);
+    return at < 0 ? cameras.length : at + (cameras[at].local ? 0 : cameras.length + 1);
+  };
+  return [...clips].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The speeds the clips play at. */
+export const SPEEDS = [0.25, 0.5, 1] as const;
+
+/** What was read of a clip: its MP4 behind an object URL, and when its frames come. */
+interface ClipFile {
+  readonly url: string | null;
+  /** The frames file's; null when it could not be read. */
+  readonly timing: ClipTiming | null;
+  readonly error: string | null;
+  /** The video element knows the clip's length and size. */
+  readonly loaded: boolean;
+}
+
+const NOT_READ: ClipFile = { url: null, timing: null, error: null, loaded: false };
+
+/** A clip of the segment, as a tile of the grid shows it. */
+export interface ClipTile extends TimedClip, ClipFile {
+  /** Deleted from this device once uploaded (T3.3). */
+  readonly cloud: boolean;
+  /** "1920×1080 · 29.9 fps": the size, and the rate its frames file says. */
+  readonly picture: string;
+  /** The file, its frames, its size and its codecs. */
+  readonly details: string;
+}
+
+function clipDetails(clip: VideoClip): string {
+  const audio = clip.audio === null ? 'no audio' : clip.audio;
+  const late = clip.truncatedStart
+    ? ' It begins later than asked: its start was older than the 90 s kept in memory.'
+    : '';
+  return `${clip.file}: ${String(clip.frames)} frames, ${formatBytes(clip.bytes)}, ${clip.codec}, ${audio}.${late}`;
 }
 
 /** The name a downloaded file of an attempt gets: `cubetrace-session-<id>-attempt-0001-<name>`. */
@@ -130,30 +192,36 @@ export const VIEW_HELP =
 export const CUBE_ASPECT_DEFAULT = 3.556;
 
 /**
- * The clips of an attempt (docs/PLAN.md, T2.4), in a modal dialog the solve list's clip badge opens:
- * the video of one (the solve's first), read from the origin private file system behind an object
- * URL that goes when it closes, next to the attempt's moves of that segment by their time into the
- * clip, the one the video shows highlighted (a click on a move goes to it); a button per clip, which
- * names its camera's label too when the attempt has several cameras' clips (T4.2: a phone paired as
- * a camera); "Download" gives the clips' MP4s and frames files, the attempt's gyro file when it has
- * one (T3.7) and the attempt's record, attempt.json. A clip deleted from the
- * device once uploaded (`local` false, T3.3) says it is in the cloud in place of its video, and its
- * MP4 is not among the files downloaded.
+ * The clips of an attempt (docs/PLAN.md, T2.4), in a modal dialog the solve list's clip badge opens,
+ * every camera's at once (T6.1): two buttons choose the segment, the solve or the scramble, and its
+ * clips play in a grid, a tile per camera in the session's order, each read from the origin private
+ * file system behind an object URL that goes with the segment or the dialog. A clip deleted from the
+ * device once uploaded (`local` false, T3.3) is a tile that says it is in the cloud, one that cannot
+ * be read says why in its tile, and the others play. "Download" gives the clips' MP4s and frames
+ * files of the whole attempt, its gyro file when it has one (T3.7) and its record, attempt.json.
  *
- * Under the video, a 3D cube follows it (T3.8, T3.10): cubing.js's `<twisty-player>`, which turns
- * with the segment's moves as the picture passes them (the next move animated, the state rebuilt
+ * The grid plays the attempt's clock, not a video's: one instant of the world on the host clock,
+ * `W`, which advances with `performance.now()` times the speed while it plays, on every animation
+ * frame, and each tile's video is played along and seeked when it is not where `W` puts it
+ * (`clip-sync.ts`; the camera's lag, `syncResidualMs`, is in there). `W` is kept as `time`, the
+ * seconds into the extent of the segment's clips. The transport under the grid plays and pauses,
+ * scrubs, steps by a frame, sets the speed and chooses whose sound is heard; Space, `,` and `.` do
+ * the same while no control has the focus, which the dialog itself takes when it opens and a click on
+ * a button leaves there. Next to the grid, the attempt's moves of the segment by their time into the
+ * extent, the one the pictures show highlighted (a click on a move goes to it).
+ *
+ * Under the grid, a 3D cube follows `W` (T3.8, T3.10): cubing.js's `<twisty-player>`, which turns
+ * with the segment's moves as the pictures pass them (the next move animated, the state rebuilt
  * after a seek or when several moves passed in one frame, `ClipCube`) from the segment's starting
  * state (the scramble as the setup alg for the solve, solved for the scramble, whose moves include a
  * mis-scramble's corrections), and tilts as the real cube did when the attempt has a gyro file
- * (`gyro.json`, docs/DATA-MODEL.md §11): the samples around the host time the picture shows, slerped,
- * relative to the sample at the clip's first frame by default, so that the cube starts upright and
- * then moves as the hands moved it ("Re-zero" takes the sample at the current time as the reference;
- * "Raw" shows the samples as they are, their yaw arbitrary), carried into cubing.js's frame (core's
- * `orientation.ts`). The camera's lag (`syncResidualMs`) is applied to the moves and the samples
- * alike: the picture at `t` shows the world `lag` earlier. Without a gyro file (an older attempt, a
- * cube without a gyroscope) the cube still turns, and a line says the orientation is not recorded;
- * a file that cannot be read is said in that line. The viewer follows the video frame by frame while
- * it plays and on every seek, and nothing runs once the dialog closes.
+ * (`gyro.json`, docs/DATA-MODEL.md §11): the samples around `W`, slerped, relative to the sample at
+ * the extent's start by default, so that the cube starts upright and then moves as the hands moved it
+ * ("Re-zero" takes the sample at the current time as the reference; "Raw" shows the samples as they
+ * are, their yaw arbitrary), carried into cubing.js's frame (core's `orientation.ts`). Without a gyro
+ * file (an older attempt, a cube without a gyroscope) the cube still turns, and a line says the
+ * orientation is not recorded; a file that cannot be read is said in that line. Nothing runs once the
+ * dialog closes.
  *
  * The cube is seen straight on by default (T3.10, issue #55): the player's camera level with it and
  * in front (latitude 0, longitude 0, where cubing.js looks from above and to the right), so that an
@@ -162,18 +230,23 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
  * longitude 180°; Reset view) or by dragging the cube with the mouse or a finger (cubing.js's own
  * drag input, whose orbit the viewer reads back), and a mirror (none, left–right, up–down,
  * front–back, all) reflects the orientation shown, for a camera behind or beside the cube, or a cube
- * whose gyroscope's axes differ. The view and the mirror are kept per camera label (the clip's
- * `camera`) in Settings and, signed in, in the account (`users/{uid}.viewer`, ViewerSyncService), so
- * that the next clip of that camera opens as it was left; "Re-zero" and "Raw" are per clip, not kept.
+ * whose gyroscope's axes differ. The view and the mirror are kept per camera label (the first
+ * tile's, the host's camera) in Settings and, signed in, in the account (`users/{uid}.viewer`,
+ * ViewerSyncService), so that the next clips of that camera open as they were left; "Re-zero" and
+ * "Raw" are per segment shown, not kept.
  */
 @Component({
   selector: 'app-clip-viewer',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  host: { '(document:keydown)': 'onKeydown($event)' },
   template: `
     <dialog
       #dialog
+      tabindex="-1"
+      [class.wide]="tiles().length > 1"
       aria-labelledby="clip-viewer-title"
       data-testid="clip-viewer"
+      (mousedown)="keepFocus($event)"
       (close)="viewing.close()"
     >
       <div class="head">
@@ -182,58 +255,135 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
           ×
         </button>
       </div>
-      <div class="segments" role="group" aria-label="Clip">
-        @for (clip of attempt().video; track clip.file) {
+      <div class="segments" role="group" aria-label="Segment">
+        @for (option of segments; track option) {
           <button
             type="button"
             data-testid="clip-segment"
-            [attr.data-segment]="clip.segment"
-            [attr.data-camera]="clip.camera"
-            [attr.aria-pressed]="clip.file === selected()?.file"
-            (click)="choose(clip)"
+            [attr.data-segment]="option"
+            [attr.aria-pressed]="option === segment()"
+            [disabled]="!hasClips(option)"
+            [title]="hasClips(option) ? '' : 'The attempt has no clip of its ' + option"
+            (click)="choose(option)"
           >
-            {{ clip.segment === 'solve' ? 'Solve' : 'Scramble' }}
-            @if (severalCameras()) {
-              <span data-testid="clip-segment-camera">· {{ nameOf(clip.camera) }}</span>
-            }
-            @if (clip.truncatedStart) {
-              <span class="late" data-testid="clip-segment-late">· late</span>
-            }
-            @if (clip.local === false) {
-              <span class="muted" data-testid="clip-segment-cloud">· in the cloud</span>
-            }
+            {{ option === 'solve' ? 'Solve' : 'Scramble' }}
           </button>
         }
       </div>
       <div class="body">
         <div class="player">
-          @if (selected()?.local === false) {
-            <p class="cloud" data-testid="clip-cloud">
-              In the cloud: this clip was deleted from this device once its upload was confirmed
-              (Settings → Uploads). Its frame times and the attempt's record are still here.
-            </p>
-          } @else if (url(); as url) {
-            <video
-              #video
-              data-testid="clip-video"
-              [attr.data-state]="loaded() ? 'loaded' : 'loading'"
-              [src]="url"
-              controls
-              muted
-              playsinline
-              (loadedmetadata)="onLoaded(video)"
-              (timeupdate)="onTime(video)"
-              (pause)="onTime(video)"
-              (seeked)="onSeeked(video)"
-              (play)="follow(video)"
-            ></video>
-          } @else if (readError(); as error) {
-            <p class="error" role="alert" data-testid="clip-error">{{ error }}</p>
-          } @else {
-            <p class="muted">Reading the clip…</p>
-          }
-          @if (facts(); as facts) {
-            <p class="muted" data-testid="clip-facts">{{ facts }}</p>
+          <div class="grid" [class.several]="tiles().length > 1" data-testid="clip-grid">
+            @for (tile of tiles(); track tile.clip.file) {
+              <figure data-testid="clip-tile" [attr.data-camera]="tile.clip.camera">
+                @if (tile.cloud) {
+                  <p class="cloud" data-testid="clip-cloud">
+                    In the cloud: this clip was deleted from this device once its upload was
+                    confirmed (Settings → Uploads). Its frame times and the attempt's record are
+                    still here.
+                  </p>
+                } @else if (tile.error) {
+                  <p class="error" role="alert" data-testid="clip-error">{{ tile.error }}</p>
+                } @else if (tile.url) {
+                  <video
+                    #video
+                    data-testid="clip-video"
+                    [attr.data-file]="tile.clip.file"
+                    [attr.data-state]="tile.loaded ? 'loaded' : 'loading'"
+                    [src]="tile.url"
+                    [muted]="tile.clip.camera !== sound()"
+                    preload="auto"
+                    playsinline
+                    title="Double-click for the whole screen"
+                    (loadedmetadata)="onLoaded(tile.clip.file)"
+                    (error)="onUnplayable(tile.clip.file, video)"
+                    (dblclick)="toggleFullscreen(video)"
+                  ></video>
+                } @else {
+                  <p class="muted">Reading the clip…</p>
+                }
+                <figcaption class="muted" data-testid="clip-facts" [title]="tile.details">
+                  <span data-testid="clip-tile-camera">{{ nameOf(tile.clip.camera) }}</span>
+                  · {{ tile.picture }}
+                  @if (tile.clip.truncatedStart) {
+                    <span class="late" data-testid="clip-tile-late">· late</span>
+                  }
+                </figcaption>
+              </figure>
+            }
+          </div>
+          @if (cubeShown()) {
+            <div class="transport" role="group" aria-label="Playback" data-testid="clip-transport">
+              <button
+                type="button"
+                class="play"
+                data-testid="clip-play"
+                [title]="(playing() ? 'Pause' : 'Play') + ' (Space)'"
+                [disabled]="!ready()"
+                (click)="toggle()"
+              >
+                {{ playing() ? 'Pause' : 'Play' }}
+              </button>
+              <button
+                type="button"
+                data-testid="clip-step-back"
+                aria-label="A frame back"
+                title="A frame back (,)"
+                [disabled]="!ready()"
+                (click)="step(-1)"
+              >
+                ◀
+              </button>
+              <button
+                type="button"
+                data-testid="clip-step-forward"
+                aria-label="A frame forward"
+                title="A frame forward (.)"
+                [disabled]="!ready()"
+                (click)="step(1)"
+              >
+                ▶
+              </button>
+              <input
+                #scrub
+                type="range"
+                data-testid="clip-scrub"
+                aria-label="Time"
+                min="0"
+                step="any"
+                [max]="duration()"
+                [value]="time()"
+                [disabled]="!ready()"
+                (input)="seek(scrub.valueAsNumber)"
+                (pointerup)="focusDialog()"
+              />
+              <span class="time" data-testid="clip-time">
+                {{ time().toFixed(2) }} / {{ duration().toFixed(2) }} s
+              </span>
+              <span class="speeds" role="group" aria-label="Speed">
+                @for (option of speeds; track option) {
+                  <button
+                    type="button"
+                    data-testid="clip-speed"
+                    [attr.data-speed]="option"
+                    [attr.aria-pressed]="option === speed()"
+                    (click)="setSpeed(option)"
+                  >
+                    {{ option }}×
+                  </button>
+                }
+              </span>
+              <label>
+                Sound:
+                <select #soundBox data-testid="clip-sound" (change)="setSound(soundBox.value)">
+                  <option value="" [selected]="sound() === null">none</option>
+                  @for (clip of audible(); track clip.file) {
+                    <option [value]="clip.camera" [selected]="clip.camera === sound()">
+                      {{ nameOf(clip.camera) }}
+                    </option>
+                  }
+                </select>
+              </label>
+            </div>
           }
           @if (cubeShown()) {
             <div class="cube" data-testid="clip-cube" [style.--cube-aspect]="cubeAspect()">
@@ -354,7 +504,10 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
                 </div>
               }
               @if (!pictureError()) {
-                <p class="help" data-testid="clip-view-help">{{ viewHelp }}</p>
+                <p class="help" data-testid="clip-view-help">
+                  {{ viewHelp }} The view and the mirror are kept for {{ nameOf(camera() ?? '') }},
+                  the first picture's camera.
+                </p>
               }
             </div>
           }
@@ -373,7 +526,7 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
               </button>
             </li>
           } @empty {
-            <li class="muted">No move in this clip's segment.</li>
+            <li class="muted">No move in this segment.</li>
           }
         </ol>
       </div>
@@ -394,6 +547,8 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
     </dialog>
   `,
   styles: `
+    @use '../../styles/layout';
+
     dialog {
       width: min(56rem, calc(100vw - 2 * var(--gutter)));
       max-height: calc(100dvh - 2 * var(--gutter));
@@ -402,6 +557,12 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
       border-radius: var(--radius);
       background: var(--surface);
       color: var(--text);
+      /* It holds the focus while no control does, for the keys: nothing to show. */
+      outline: none;
+
+      &.wide {
+        width: min(84rem, calc(100vw - 2 * var(--gutter)));
+      }
 
       &::backdrop {
         background: rgb(0 0 0 / 60%);
@@ -440,13 +601,14 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
       margin: var(--space-3) 0;
     }
 
-    .segments button[aria-pressed='true'] {
+    .segments button[aria-pressed='true'],
+    .speeds button[aria-pressed='true'] {
       border-color: var(--accent);
       color: var(--accent);
     }
 
-    /* On a laptop the player's column (the video, the 3D cube under it and its controls) and the
-       moves beside it; on a phone they stack: the video, the cube, the moves. */
+    /* On a laptop the player's column (the grid, its transport, the 3D cube under them and its
+       controls) and the moves beside it; on a phone they stack in that order. */
     .body {
       display: grid;
       gap: var(--space-3);
@@ -462,11 +624,80 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
       align-content: start;
     }
 
+    /* A tile per camera: under one another on a phone, two to a row on a laptop; a clip alone takes
+       the width. */
+    .grid {
+      display: grid;
+      gap: var(--space-2);
+
+      &.several {
+        @include layout.from(layout.$two-columns) {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        video {
+          max-height: 34vh;
+        }
+      }
+    }
+
+    figure {
+      display: grid;
+      gap: var(--space-1);
+      align-content: start;
+      min-width: 0;
+      margin: 0;
+    }
+
+    figcaption {
+      font-size: 0.8125rem;
+    }
+
     video {
       width: 100%;
       max-height: 45vh;
       border-radius: var(--radius);
       background: #000;
+
+      &:fullscreen {
+        max-height: none;
+        border-radius: 0;
+      }
+    }
+
+    .transport {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      align-items: center;
+      font-size: 0.8125rem;
+
+      button,
+      select {
+        font-size: inherit;
+      }
+
+      input {
+        flex: 1 1 12rem;
+        min-width: 0;
+      }
+
+      label,
+      .speeds {
+        display: inline-flex;
+        gap: var(--space-1);
+        align-items: center;
+      }
+
+      /* "Pause" is wider than "Play": the bar does not move with it. */
+      .play {
+        min-width: 4.5rem;
+      }
+    }
+
+    .time {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
     }
 
     .cube {
@@ -475,7 +706,7 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
       align-content: start;
     }
 
-    /* As wide as the video and about half as tall: twice the clip's aspect ratio (--cube-aspect) on
+    /* As wide as the grid and half that over the first clip's aspect ratio tall: twice the clip's aspect ratio (--cube-aspect) on
        a laptop, 2:1 on a phone; the player's own size (384 × 256 px) is overridden. A finger on it
        drags the cube rather than scrolling the dialog. */
     twisty-player {
@@ -598,75 +829,108 @@ export class ClipViewer {
   private readonly settings = inject(SettingsService);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private readonly list = viewChild<ElementRef<HTMLElement>>('list');
-  private readonly video = viewChild<ElementRef<HTMLVideoElement>>('video');
+  private readonly videos = viewChildren<ElementRef<HTMLVideoElement>>('video');
   private readonly cubeElement = viewChild<ElementRef<HTMLElement>>('cube');
 
-  /** The clip chosen; the solve's until another is. */
-  private readonly chosen = signal<string | null>(null);
-  protected readonly selected = computed(() => {
-    const video = this.attempt().video;
+  protected readonly segments: readonly VideoSegment[] = ['scramble', 'solve'];
+  protected readonly speeds = SPEEDS;
+  /** The segment chosen; the solve until another is. */
+  private readonly chosen = signal<VideoSegment>('solve');
+  /** The segment shown: the one chosen when it has a clip, else the other. */
+  protected readonly segment = computed<VideoSegment>(() => {
     const chosen = this.chosen();
-    return (
-      video.find((clip) => clip.file === chosen) ??
-      video.find((clip) => clip.segment === 'solve') ??
-      video.at(0) ??
-      null
+    return this.hasClips(chosen) ? chosen : chosen === 'solve' ? 'scramble' : 'solve';
+  });
+  /** The segment's clips, one per camera, in the session's order of cameras. */
+  private readonly clips = computed(() => {
+    const segment = this.segment();
+    return inCameraOrder(
+      this.attempt().video.filter((clip) => clip.segment === segment),
+      this.cameras(),
     );
   });
-  /** The attempt has clips of several cameras (T4.2): each button names its camera. */
-  protected readonly severalCameras = computed(
-    () => new Set(this.attempt().video.map((clip) => clip.camera)).size > 1,
-  );
   /** The session's cameras' names by label (T5.6): a phone's with its model. */
   private readonly names = computed(() => cameraNames(this.cameras()));
-  /** A clip's camera as its button names it: "phone-rear-2 · moto g60", or its label (T5.6). */
+  /** A camera as its tile names it: "phone-rear-2 · moto g60", or its label (T5.6). */
   protected nameOf(camera: string): string {
     return this.names().get(camera) ?? camera;
   }
-  /** The chosen clip's MP4 behind an object URL. */
-  protected readonly url = signal<string | null>(null);
-  protected readonly readError = signal<string | null>(null);
-  protected readonly loaded = signal(false);
-  /** Where the video is, in seconds. */
-  private readonly time = signal(0);
-  protected readonly moves = computed(() => {
-    const clip = this.selected();
-    return clip === null ? [] : clipMoves(this.attempt(), clip);
+  /** What was read of the clips, by their file. */
+  private readonly read = signal<ReadonlyMap<string, ClipFile>>(new Map());
+  protected readonly tiles = computed<ClipTile[]>(() => {
+    const read = this.read();
+    return this.clips().map((clip) => {
+      const file = read.get(clip.file) ?? NOT_READ;
+      const size = `${String(clip.width)}×${String(clip.height)}`;
+      return {
+        ...file,
+        clip,
+        cloud: clip.local === false,
+        timing: file.timing ?? nominalTiming(clip),
+        picture:
+          file.timing === null ? size : `${size} · ${(1000 / file.timing.frameMs).toFixed(1)} fps`,
+        details: clipDetails(clip),
+      };
+    });
   });
-  protected readonly current = computed(() => {
-    const clip = this.selected();
-    return clip === null ? -1 : moveAt(this.moves(), clip, this.time());
+  /** The tiles with a video, or about to have one. */
+  private readonly playable = computed(() =>
+    this.tiles().filter((tile) => !tile.cloud && tile.error === null),
+  );
+  /** Every video there is to play knows its length: the transport works. */
+  protected readonly ready = computed(() => {
+    const playable = this.playable();
+    return playable.length > 0 && playable.every((tile) => tile.loaded);
   });
-  protected readonly facts = computed(() => {
-    const clip = this.selected();
-    if (clip === null) {
-      return null;
-    }
-    const audio = clip.audio === null ? 'no audio' : clip.audio;
-    const late = clip.truncatedStart
-      ? ' It begins later than asked: its start was older than the 90 s kept in memory.'
-      : '';
-    return (
-      `${clip.file}: ${String(clip.width)}×${String(clip.height)}, ${String(clip.frames)} frames, ` +
-      `${formatBytes(clip.bytes)}, ${clip.codec}, ${audio}.${late}`
-    );
+  /** The world's time the segment's clips show, on the host clock. */
+  private readonly extent = computed(() => clipsExtent(this.tiles()) ?? { fromMs: 0, toMs: 0 });
+  private readonly fromMs = computed(() => this.extent().fromMs);
+  /** The extent's length, in seconds. */
+  protected readonly duration = computed(() => {
+    const { fromMs, toMs } = this.extent();
+    return (toMs - fromMs) / 1000;
   });
-  /** The 3D cube is shown with a clip on this device (not with one in the cloud, T3.3). */
-  protected readonly cubeShown = computed(() => {
-    const clip = this.selected();
-    return clip !== null && clip.local !== false;
+  /** The master clock: where the grid is, in seconds into the extent. */
+  protected readonly time = signal(0);
+  /** The master clock `W`: the world's instant the grid shows, on the host clock. */
+  private readonly worldMs = computed(() => this.fromMs() + this.time() * 1000);
+  protected readonly playing = signal(false);
+  protected readonly speed = signal<number>(1);
+  /** The clips with a sound track on this device. */
+  protected readonly audible = computed(() =>
+    this.playable()
+      .map((tile) => tile.clip)
+      .filter((clip) => clip.audio !== null),
+  );
+  /** The camera chosen for the sound, null for none; undefined until one is. */
+  private readonly soundChoice = signal<string | null | undefined>(undefined);
+  /** The camera heard: the first with sound (the host's, which has the microphone) by default. */
+  protected readonly sound = computed<string | null>(() => {
+    const cameras = this.audible().map((clip) => clip.camera);
+    const choice = this.soundChoice();
+    return choice === undefined
+      ? (cameras.at(0) ?? null)
+      : choice !== null && cameras.includes(choice)
+        ? choice
+        : null;
   });
-  /** The 3D cube's aspect ratio: twice the clip's, so that it is half as tall as the video. */
+  protected readonly moves = computed(() =>
+    clipMoves(this.attempt(), this.segment(), this.fromMs()),
+  );
+  protected readonly current = computed(() => moveAt(this.moves(), this.worldMs()));
+  /** The transport and the 3D cube are shown with a clip on this device (not all in the cloud, T3.3). */
+  protected readonly cubeShown = computed(() => this.clips().some((clip) => clip.local !== false));
+  /** The 3D cube's aspect ratio: twice the first clip's. */
   protected readonly cubeAspect = computed(() => {
-    const clip = this.selected();
-    return clip === null || clip.width <= 0 || clip.height <= 0
+    const clip = this.clips().at(0);
+    return clip === undefined || clip.width <= 0 || clip.height <= 0
       ? CUBE_ASPECT_DEFAULT
       : Math.round(Math.min(4, Math.max(1, (2 * clip.width) / clip.height)) * 1000) / 1000;
   });
-  /** The camera whose clip is shown: the view and the mirror are kept per camera label (T3.10). */
-  private readonly camera = computed(() => this.selected()?.camera ?? null);
+  /** The first tile's camera: the view and the mirror are kept per camera label (T3.10). */
+  protected readonly camera = computed(() => this.clips().at(0)?.camera ?? null);
   /**
-   * The choice for the clip's camera: as kept on this device (and merged with the account's), else
+   * The choice for the first tile's camera: as kept on this device (and merged with the account's), else
    * the defaults, the cube seen straight on from the front without a mirror.
    */
   protected readonly choice = computed<ViewerChoice>(() => {
@@ -684,7 +948,7 @@ export class ClipViewer {
   private readonly orientationError = signal<string | null>(null);
   /** The sample the cube is shown upright at; null without a track. */
   private readonly reference = signal<Quat | null>(null);
-  /** Where in the clip the reference was taken, in seconds. */
+  /** Where in the extent the reference was taken, in seconds. */
   private readonly zeroedAt = signal(0);
   /** "Raw": the samples as recorded, without the reference. */
   protected readonly raw = signal(false);
@@ -699,10 +963,9 @@ export class ClipViewer {
         return this.orientationError() ?? 'The orientation could not be read.';
       case 'ready': {
         const track = this.track();
-        const clip = this.selected();
         const from =
-          track !== null && clip !== null && track.truncatedStart && track.hostMs.length > 0
-            ? ` Not recorded before ${clipSeconds(clip, track.hostMs[0]).toFixed(2)} s.`
+          track !== null && track.truncatedStart && track.hostMs.length > 0
+            ? ` Not recorded before ${((track.hostMs[0] - this.fromMs()) / 1000).toFixed(2)} s.`
             : '';
         return this.raw()
           ? `Orientation from the gyroscope, as recorded (its yaw is arbitrary).${from}`
@@ -734,11 +997,14 @@ export class ClipViewer {
     const onDevice = here === 1 ? 'the clip' : `the ${String(here)} clips`;
     return `${onDevice} on this device, the frame times${rest}`;
   });
-  /** Incremented by every clip read: a slower, older read then knows it lost. */
+  /** Incremented by every read of a segment's clips: a slower, older read then knows it lost. */
   private reads = 0;
   /** The same for the gyro file. */
   private gyroReads = 0;
-  private stopFollowing: (() => void) | null = null;
+  /** The animation frame waited for while it plays. */
+  private frameHandle: number | null = null;
+  /** Where the master clock was, in seconds, and `performance.now()` then: it runs on from there. */
+  private anchor = { seconds: 0, nowMs: 0 };
   /** The 3D cube, on the player element it was made for. */
   private cube: ClipCube | null = null;
   private cubeOn: HTMLElement | null = null;
@@ -746,12 +1012,14 @@ export class ClipViewer {
   private shown = false;
 
   constructor() {
-    // Modal as soon as it is on the page: the focus goes into it, and Esc closes it.
+    // Modal as soon as it is on the page, and Esc closes it. The focus goes to the dialog itself, not
+    // to its first button: the keys are the transport's while no control has it.
     afterRenderEffect(() => {
       const dialog = this.dialog().nativeElement;
       if (!dialog.open && !this.shown) {
         this.shown = true;
         dialog.showModal();
+        dialog.focus();
       }
     });
     // The 3D cube's element (the scramble view's chunk); the moves list is the record without it.
@@ -763,13 +1031,16 @@ export class ClipViewer {
         this.pictureError.set(errorMessage(error));
       },
     );
-    // The chosen clip's MP4, read from the file system, behind an object URL.
+    // The segment's clips, read from the file system, behind object URLs: again when the segment or
+    // what the record says of its clips changes, not with every other change of the record.
+    const clipsKey = computed(() => {
+      const { session, index } = this.attempt();
+      return JSON.stringify([session, index, this.clips()]);
+    });
     effect(() => {
-      const clip = this.selected();
-      const session = this.attempt().session;
-      const index = this.attempt().index;
+      clipsKey();
       untracked(() => {
-        void this.read(clip, session, index);
+        this.readClips();
       });
     });
     // The attempt's gyro file, once per attempt shown (T3.8).
@@ -779,15 +1050,15 @@ export class ClipViewer {
         void this.readGyro(record);
       });
     });
-    // The 3D cube on its element, loaded with the clip's segment; a new element gets a new cube.
+    // The 3D cube on its element, loaded with the segment; a new element gets a new cube.
     effect(() => {
       const element = this.cubeElement()?.nativeElement ?? null;
       const ready = this.playerReady();
-      const clip = this.selected();
+      const segment = this.segment();
       const moves = this.moves();
       const scramble = this.attempt().scramble;
       untracked(() => {
-        if (element === null || !ready || clip === null) {
+        if (element === null || !ready) {
           this.cube?.dispose();
           this.cube = null;
           this.cubeOn = null;
@@ -798,23 +1069,23 @@ export class ClipViewer {
           const player = cubePlayerOf(element);
           this.cube = player === null ? null : new ClipCube(player);
           this.cubeOn = element;
-          // The user dragged the cube: the view is kept for the clip's camera (T3.10).
+          // The user dragged the cube: the view is kept for the first tile's camera (T3.10).
           this.cube?.onDrag((orbit) => {
             this.onDrag(orbit);
           });
         }
         if (this.cube !== null) {
           this.cube.load(
-            clip.segment === 'solve' ? scramble : '',
+            segment === 'solve' ? scramble : '',
             moves.map((move) => move.m),
           );
-          this.cube.show(moveAt(moves, clip, this.time()), true);
-          this.cube.orient(this.orientationAt(this.time()));
+          this.cube.show(this.current(), true);
+          this.cube.orient(this.orientationNow());
           this.cube.view(orbitOf(this.choice()));
         }
       });
     });
-    // The view and the mirror kept for the clip's camera, as they change (T3.10): a preset, a drag's
+    // The view and the mirror kept for the first tile's camera, as they change (T3.10): a preset, a drag's
     // orbit saved, the mirror, or a merge with the account's. The cube is asked for the view only
     // when it is not there already (a drag's orbit, saved rounded, moves nothing).
     effect(() => {
@@ -828,14 +1099,12 @@ export class ClipViewer {
         }
       });
     });
-    // The reference: the sample at the clip's first frame, for each clip and track.
+    // The reference: the sample at the extent's start, for each segment and track.
     effect(() => {
       const track = this.track();
-      const clip = this.selected();
+      const fromMs = this.fromMs();
       untracked(() => {
-        this.reference.set(
-          track === null || clip === null ? null : referenceAt(track, clipHostMs(clip, 0)),
-        );
+        this.reference.set(track === null ? null : referenceAt(track, fromMs));
         this.zeroedAt.set(0);
         this.reorient();
       });
@@ -876,98 +1145,247 @@ export class ClipViewer {
     inject(DestroyRef).onDestroy(() => {
       this.reads++;
       this.gyroReads++;
-      this.stopFollowing?.();
+      this.halt();
       this.cube?.dispose();
       this.cube = null;
-      this.setUrl(null);
+      this.revokeUrls();
     });
   }
 
-  protected choose(clip: VideoClip): void {
-    this.chosen.set(clip.file);
+  protected hasClips(segment: VideoSegment): boolean {
+    return this.attempt().video.some((clip) => clip.segment === segment);
+  }
+
+  protected choose(segment: VideoSegment): void {
+    this.chosen.set(segment);
   }
 
   protected close(): void {
     this.dialog().nativeElement.close();
   }
 
-  protected onLoaded(video: HTMLVideoElement): void {
-    this.loaded.set(true);
-    this.sync(video.currentTime, true);
-  }
-
-  /** `timeupdate` and `pause`: the time moved on, or stopped. */
-  protected onTime(video: HTMLVideoElement): void {
-    this.sync(video.currentTime, false);
-  }
-
-  /** `seeked`: the time jumped; the cube's state is rebuilt rather than animated. */
-  protected onSeeked(video: HTMLVideoElement): void {
-    this.sync(video.currentTime, true);
+  protected focusDialog(): void {
+    this.dialog().nativeElement.focus();
   }
 
   /**
-   * While it plays, the time follows every frame shown (`requestVideoFrameCallback`, where the
-   * browser has it; else every animation frame), until it pauses or ends.
+   * A press of a button with the mouse or a finger leaves the focus with the dialog, so that the
+   * keys go on working after it; a button reached with Tab keeps its own.
    */
-  protected follow(video: HTMLVideoElement): void {
-    this.stopFollowing?.();
-    // A frame of this video, while it is the one shown and plays: its time, and the next frame.
-    const frame = (seconds: number, next: () => void): void => {
-      if (this.video()?.nativeElement !== video) {
-        return;
-      }
-      this.sync(seconds, false);
-      if (!video.paused && !video.ended) {
-        next();
-      }
-    };
-    if (typeof video.requestVideoFrameCallback === 'function') {
-      let handle = 0;
-      const next = (): void => {
-        handle = video.requestVideoFrameCallback((_now, metadata) => {
-          frame(metadata.mediaTime, next);
-        });
-      };
-      next();
-      this.stopFollowing = () => {
-        video.cancelVideoFrameCallback(handle);
-      };
+  protected keepFocus(event: MouseEvent): void {
+    if (event.target instanceof Element && event.target.closest('button') !== null) {
+      event.preventDefault();
+      this.focusDialog();
+    }
+  }
+
+  /** Space plays and pauses, `,` and `.` step by a frame, while no control has the focus. */
+  protected onKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
       return;
     }
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        target.closest('button, input, select, textarea, a[href], summary') !== null)
+    ) {
+      return;
+    }
+    switch (event.key) {
+      case ' ':
+        if (!event.repeat) {
+          this.toggle();
+        }
+        break;
+      case ',':
+        this.step(-1);
+        break;
+      case '.':
+        this.step(1);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  }
+
+  protected onLoaded(file: string): void {
+    this.patch(file, { loaded: true });
+    this.placeTiles();
+  }
+
+  /** The browser cannot play the file: its tile says so, and the others go on. */
+  protected onUnplayable(file: string, video: HTMLVideoElement): void {
+    this.revoke(this.read().get(file)?.url ?? null);
+    this.patch(file, {
+      url: null,
+      error: `The clip could not be played: ${video.error?.message || 'the browser does not say why.'}`,
+    });
+  }
+
+  /** A double click on a tile: its video on the whole screen, and back. */
+  protected toggleFullscreen(video: HTMLVideoElement): void {
+    const change =
+      this.document.fullscreenElement === video
+        ? this.document.exitFullscreen()
+        : video.requestFullscreen();
+    change.catch(() => {
+      // The browser refused (a frame without the permission, say): the tile stays as it is.
+    });
+  }
+
+  protected toggle(): void {
+    if (this.playing()) {
+      this.pause();
+    } else {
+      this.play();
+    }
+  }
+
+  /** Plays from where the master clock is; from the start when it is at the end. */
+  private play(): void {
+    if (!this.ready() || this.playing()) {
+      return;
+    }
+    if (this.time() >= this.duration()) {
+      this.goTo(0, true);
+    }
+    this.playing.set(true);
+    this.setAnchor();
+    this.placeTiles();
+    this.nextFrame();
+  }
+
+  /** Pauses, every tile then put where the master clock stopped. */
+  private pause(): void {
+    this.halt();
+    this.placeTiles();
+  }
+
+  /** Stops the master clock. */
+  private halt(): void {
+    this.playing.set(false);
+    if (this.frameHandle !== null) {
+      this.globals.cancelAnimationFrame?.(this.frameHandle);
+      this.frameHandle = null;
+    }
+  }
+
+  /** While it plays, on every animation frame: the master clock moves on, and all follow. */
+  private nextFrame(): void {
     const request = this.globals.requestAnimationFrame;
     if (request === undefined) {
       return;
     }
-    let handle = 0;
-    const next = (): void => {
-      handle = request(() => {
-        frame(video.currentTime, next);
-      });
-    };
-    next();
-    this.stopFollowing = () => {
-      this.globals.cancelAnimationFrame?.(handle);
-    };
+    this.frameHandle = request(() => {
+      this.frameHandle = null;
+      const elapsed = (this.now() - this.anchor.nowMs) / 1000;
+      this.goTo(this.anchor.seconds + elapsed * this.speed(), false);
+      if (this.time() >= this.duration()) {
+        this.pause();
+      } else {
+        this.nextFrame();
+      }
+    });
   }
 
+  private now(): number {
+    return this.globals.performance?.now() ?? Date.now();
+  }
+
+  /** The master clock runs on from where it is now. */
+  private setAnchor(): void {
+    this.anchor = { seconds: this.time(), nowMs: this.now() };
+  }
+
+  /** The scrub bar, or a move clicked: the grid goes to `seconds` into the extent. */
   protected seek(seconds: number): void {
-    const video = this.video()?.nativeElement;
-    if (video !== undefined) {
-      video.currentTime = Math.max(0, seconds);
+    if (this.ready()) {
+      this.goTo(seconds, true);
+      this.setAnchor();
     }
   }
 
-  /** "Re-zero": the orientation at this moment of the clip becomes upright. */
-  protected rezero(): void {
-    const track = this.track();
-    const clip = this.selected();
-    if (track === null || clip === null) {
+  /** A frame of the fastest tile, back or forward, paused. */
+  protected step(direction: 1 | -1): void {
+    const fastest = fastestClip(this.playable());
+    if (!this.ready() || fastest === null) {
       return;
     }
-    const seconds = this.time();
-    this.reference.set(referenceAt(track, clipHostMs(clip, seconds)));
-    this.zeroedAt.set(seconds);
+    this.halt();
+    this.goTo((stepFrom(fastest, this.worldMs(), direction) - this.fromMs()) / 1000, true);
+  }
+
+  protected setSpeed(speed: number): void {
+    this.speed.set(speed);
+    this.setAnchor();
+    this.placeTiles();
+  }
+
+  /** The camera heard, by its label; the empty string for none. */
+  protected setSound(camera: string): void {
+    this.soundChoice.set(camera === '' ? null : camera);
+  }
+
+  /**
+   * The master clock at `seconds` into the extent: the tiles there, the move shown, the cube's state
+   * (animated to the next move as the time passes it, rebuilt after a `seek`) and its orientation.
+   */
+  private goTo(seconds: number, seek: boolean): void {
+    this.time.set(Math.min(this.duration(), Math.max(0, seconds)));
+    this.placeTiles();
+    if (this.cube !== null) {
+      this.cube.show(this.current(), seek);
+      this.cube.orient(this.orientationNow());
+    }
+  }
+
+  /**
+   * Every tile's video where the master clock puts it: playing along while it has a picture of that
+   * instant and seeked when it is not there (`needsSeek`), else paused on its first or last frame. A
+   * playing video already on its way to a seek is left to arrive.
+   */
+  private placeTiles(): void {
+    const worldMs = this.worldMs();
+    const tiles = this.playable();
+    for (const { nativeElement: video } of this.videos()) {
+      const tile = tiles.find(({ clip }) => clip.file === video.dataset['file']);
+      if (tile?.loaded !== true) {
+        continue;
+      }
+      const { seconds, inside } = placeAt(tile, worldMs);
+      const playing = this.playing() && inside;
+      if (!playing && !video.paused) {
+        video.pause();
+      }
+      if (
+        !(playing && video.seeking) &&
+        needsSeek(video.currentTime, seconds, tile.timing.frameMs, playing)
+      ) {
+        video.currentTime = seconds;
+      }
+      if (playing) {
+        if (video.playbackRate !== this.speed()) {
+          video.playbackRate = this.speed();
+        }
+        if (video.paused && !video.ended) {
+          video.play().catch(() => {
+            // Paused again before it began, or refused: the next frame of the clock asks again.
+          });
+        }
+      }
+    }
+  }
+
+  /** "Re-zero": the orientation at this moment becomes upright. */
+  protected rezero(): void {
+    const track = this.track();
+    if (track === null) {
+      return;
+    }
+    this.reference.set(referenceAt(track, this.worldMs()));
+    this.zeroedAt.set(this.time());
     this.reorient();
   }
 
@@ -999,7 +1417,7 @@ export class ClipViewer {
     this.applyView(0, 0);
   }
 
-  /** "Mirror": the reflection of the orientation shown, kept for the clip's camera. */
+  /** "Mirror": the reflection of the orientation shown, kept for the first tile's camera. */
   protected setMirror(value: string): void {
     const camera = this.camera();
     if (!isMirror(value) || camera === null) {
@@ -1018,7 +1436,7 @@ export class ClipViewer {
     return this.cube?.target ?? orbitOf(this.choice());
   }
 
-  /** Points the player's camera and keeps the view for the clip's camera. */
+  /** Points the player's camera and keeps the view for the first tile's camera. */
   private applyView(latitude: number, longitude: number): void {
     const camera = this.camera();
     const next = viewerChoice(latitude, longitude, this.choice().mirror);
@@ -1028,7 +1446,7 @@ export class ClipViewer {
     this.cube?.view(orbitOf(next));
   }
 
-  /** The user dragged the cube to `orbit`: kept for the clip's camera, to a tenth of a degree. */
+  /** The user dragged the cube to `orbit`: kept for the first tile's camera, to a tenth of a degree. */
   private onDrag(orbit: Orbit): void {
     const camera = this.camera();
     if (camera !== null) {
@@ -1072,69 +1490,90 @@ export class ClipViewer {
     }
   }
 
-  /**
-   * The video is at `seconds`: the move shown, the cube's state (animated to the next move as the
-   * time passes it, rebuilt after a `seek`) and its orientation then.
-   */
-  private sync(seconds: number, seek: boolean): void {
-    this.time.set(seconds);
-    const clip = this.selected();
-    if (this.cube === null || clip === null) {
-      return;
-    }
-    this.cube.show(moveAt(this.moves(), clip, seconds), seek);
-    this.cube.orient(this.orientationAt(seconds));
-  }
-
   /** The cube's orientation at the current time, after a change of reference. */
   private reorient(): void {
-    this.cube?.orient(this.orientationAt(this.time()));
+    this.cube?.orient(this.orientationNow());
   }
 
   /**
-   * The orientation to show at `seconds` into the clip, in cubing.js's frame: the gyro sample at the
-   * host time the picture shows then, relative to the reference unless raw, in the camera's mirror;
-   * null without a track, or before a truncated file's first sample.
+   * The orientation to show now, in cubing.js's frame: the gyro sample at the master clock's instant,
+   * relative to the reference unless raw, in the camera's mirror; null without a track, or before a
+   * truncated file's first sample.
    */
-  private orientationAt(seconds: number): Quat | null {
+  private orientationNow(): Quat | null {
     const track = this.track();
-    const clip = this.selected();
-    if (track === null || clip === null) {
+    if (track === null) {
       return null;
     }
-    const q = orientationAt(track, clipHostMs(clip, seconds));
+    const q = orientationAt(track, this.worldMs());
     return q === null
       ? null
       : shownOrientation(q, this.raw() ? null : this.reference(), this.mirror());
   }
 
-  private async read(clip: VideoClip | null, session: string, index: number): Promise<void> {
+  /** Reads the segment's clips together, each tile's shown as it comes, from the segment's start. */
+  private readClips(): void {
     const read = ++this.reads;
-    // The previous clip's video goes with its URL: nothing follows it any more.
-    this.stopFollowing?.();
-    this.stopFollowing = null;
-    this.setUrl(null);
-    this.readError.set(null);
-    this.loaded.set(false);
+    this.halt();
+    this.revokeUrls();
+    this.read.set(new Map());
     this.time.set(0);
-    if (clip === null || clip.local === false) {
-      return;
+    const { session, index } = this.attempt();
+    for (const clip of this.clips()) {
+      void this.readClip(clip, session, index, () => read === this.reads);
     }
+  }
+
+  /** A clip's frame times and, unless it is in the cloud, its MP4. */
+  private async readClip(
+    clip: VideoClip,
+    session: string,
+    index: number,
+    wanted: () => boolean,
+  ): Promise<void> {
+    const frames = this.readTiming(clip, session, index);
     try {
-      const blob = await this.files.read(session, index, clip.file);
-      if (read !== this.reads) {
+      const blob = clip.local === false ? null : await this.files.read(session, index, clip.file);
+      const timing = await frames;
+      if (!wanted()) {
         return;
       }
       const urls = this.globals.URL;
-      if (urls === undefined) {
+      if (blob !== null && urls === undefined) {
         throw new Error('this browser cannot show files (no URL.createObjectURL).');
       }
-      this.setUrl(urls.createObjectURL(blob));
+      this.patch(clip.file, {
+        timing,
+        url: blob === null ? null : (urls?.createObjectURL(blob) ?? null),
+      });
     } catch (error: unknown) {
-      if (read === this.reads) {
-        this.readError.set(`The clip could not be read: ${errorMessage(error)}`);
+      if (wanted()) {
+        this.patch(clip.file, { error: `The clip could not be read: ${errorMessage(error)}` });
       }
     }
+  }
+
+  /**
+   * When a clip's frames come, from its frames file; null when it cannot be read: the clip then plays
+   * by the rate its record says.
+   */
+  private async readTiming(
+    clip: VideoClip,
+    session: string,
+    index: number,
+  ): Promise<ClipTiming | null> {
+    try {
+      const blob = await this.files.read(session, index, clip.framesFile);
+      return clipTiming(clip, parseFrames(JSON.parse(await blob.text())));
+    } catch {
+      return null;
+    }
+  }
+
+  private patch(file: string, change: Partial<ClipFile>): void {
+    this.read.update((read) =>
+      new Map(read).set(file, { ...(read.get(file) ?? NOT_READ), ...change }),
+    );
   }
 
   /** The attempt's gyro file (T3.8), parsed into its track; a failure is one line under the cube. */
@@ -1163,13 +1602,17 @@ export class ClipViewer {
     }
   }
 
-  /** Shows `url`, letting go of the previous one. */
-  private setUrl(url: string | null): void {
-    const previous = this.url();
-    if (previous !== null) {
-      this.globals.URL?.revokeObjectURL(previous);
+  private revoke(url: string | null): void {
+    if (url !== null) {
+      this.globals.URL?.revokeObjectURL(url);
     }
-    this.url.set(url);
+  }
+
+  /** Lets go of the clips' object URLs. */
+  private revokeUrls(): void {
+    for (const { url } of this.read().values()) {
+      this.revoke(url);
+    }
   }
 }
 
