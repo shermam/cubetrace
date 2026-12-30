@@ -18,7 +18,7 @@ Status legend: ⬜ not started · 🟦 in progress (branch named) · 🟨 in rev
 | 3. Cloud | Firebase auth, session index, upload queue with signed URLs (R2 or GCS by configuration), budget alert, QA view across devices. | ✅ 0.3.0 (2026-10-02: T3.0–T3.6 merged and deployed; the tag from the GitHub UI on 2896591 or later). Follow-ups T3.6–T3.9 merged the same day (the installed app's sign-in, the cube's whole record, the 3D cube in the clip viewer, the diagnostics events), for 0.4.0 |
 | 4. Remote cameras | WebRTC pairing by QR, clock sync, remote cuts, clip transfer over the data channel. | ✅ 0.4.0 (2026-10-04: T4.0–T4.4, T4.2a and T4.2b merged and deployed; the tag from the GitHub UI on 16ad587). Open: #61 closes when a pairing stays converged for 20 minutes; the measured cells of `docs/DEVICES.md` |
 | 5. The rig's eyes and hands | The phone's picture at full size with its health, remote camera controls from the laptop, the host's capture latency measured per attempt, every phone's clips, the laptop's cameras more than one. | ✅ 0.5.0 (2026-10-15: T5.1–T5.3 on 10-09 and 10-15, T5.2a, T5.6 and T5.5 added from the first week's events and the owner's asks, T5.4; merged and deployed; the tag from the GitHub UI on c6e153b pending, v0.4.0's on 16ad587 too). Open: issue #67 until the "After T5" round; the cells of `docs/DEVICES.md` |
-| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | ⬜ board written 2026-12-30 |
+| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | 🟦 T6.1 merged 2026-12-30; N1 in review (#77), running on the g60 |
 | 7. Community | consent flow, quotas, delete-my-data, community mode. | ⬜ |
 
 ## Phase 1 task board
@@ -3190,7 +3190,7 @@ USB webcam gives the laptop 60 since T5.5). A second g60 is on the owner's desk 
 
 | Id | Task | Depends on | Status |
 |---|---|---|---|
-| T6.1 | `web`: the clip viewer as a grid played as one: two segment buttons, every camera's clip of the segment in a grid, one transport (play, pause, scrub, step, speed, the sound of one tile), the attempt's clock as the master, the cube following it | T5.5 | 🟨 #76 |
+| T6.1 | `web`: the clip viewer as a grid played as one: two segment buttons, every camera's clip of the segment in a grid, one transport (play, pause, scrub, step, speed, the sound of one tile), the attempt's clock as the master, the cube following it | T5.5 | ✅ 2026-12-30 (#76) |
 | N0 | the Moto g60's Camera2 capabilities, read with `adb shell dumpsys media.camera` by the owner: the high-speed configurations, the normal fps ranges and the timestamp source, into `docs/DEVICES.md` | — | ✅ 2026-12-30 (the owner's dump: 1080p at 120 and 720p at 240 listed, timestamps REALTIME) |
 | N1 | `android`: the capture alone: preview, recording at the camera's best fps with every frame's time, MP4 and frames files on the phone, the soak test and its report | N0 | ⬜ |
 | N2 | `android`: a camera of the rig: sign-in, pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N1 | ⬜ |
@@ -3269,6 +3269,30 @@ Acceptance: the owner records three solves in the rig (the two host cameras, a p
 opens one: the solve plays in sync across the tiles, the cube's turns fall on the pictures' turns as
 before, the scramble button switches every tile, the keys work; `npm run lint && npm test && npm run
 build && npm run e2e` green; CI green.
+
+**Outcome (2026-12-30, #76).** As contracted, with these additions. The seek rule alone did not play:
+a seek of a playing video takes 50 to 100 ms while the clock goes on, so the tile lands late by more
+than half a frame and is seeked again (about 110 seeks per tile in 7 s with four 1080p clips); so for
+1.5 s after a seek a tile catches up by `playbackRate` (within a fifth of the speed, `catchUpRate`),
+and for the first 300 ms after Play the clock follows the videos as they start, then leads them: at
+most one seek per tile as it starts and one as its clip ends, the tiles within half a frame once
+settled (`clip-sync.ts`, tested on its own; the end-to-end check in `remote-clips.spec.ts`: the tiles
+within a frame of one another after a seek and after a second of playing, at most 3 seeks each). The
+extent runs from the earliest first frame less its camera's lag to the latest last frame less its
+lag, so a single clip's times are the ones the viewer showed before; a paused tile goes exactly to
+its wanted time, so that a step always changes the frame; a step follows the fastest tile's own frame
+times. The Timer page's keys (Esc, Delete, N; it has no Space) do nothing while the viewer is open;
+the dialog takes the focus when it opens and keeps it after a mouse click on a button, so that Space
+never presses Close. The sound select lists only the clips with sound, the laptop's on by default
+(the viewer used to open muted). `playwright.config.ts` reads `CUBETRACE_E2E_CHROMIUM`, the path of a
+Chromium already on the machine, for a container that cannot download the pinned one (unset in CI;
+the fake-camera specs set their own `launchOptions`, which replace it whole, so those need
+`PLAYWRIGHT_BROWSERS_PATH` pointing at links to it). In the coordination container, with its Chrome
+158 in place of the pinned Chromium 141, 8 end-to-end tests fail on `main` too (this Chrome encodes
+H.264 where the tests expect VP9, and offsets the fake microphone's timestamps); CI, with the pinned
+browser, is green. Left for the owner: the three solves in the rig ("After T6.1" in
+`docs/MANUAL-TESTS.md`), watching for a tile stuttering in the first second after Play, the C930e's
+60 fps one above all; and whether the sound on by default is wanted.
 
 ### N0 — the g60's Camera2 capabilities (the owner)
 
