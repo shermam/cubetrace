@@ -101,7 +101,7 @@ Empty cells were not measured in that second.
 | `encodedFrames`, `dropped` | frames in the files, and frames missing between them (gaps of over 1.5 intervals), wherever they were lost: the soak's number |
 | `queueMax` | the most frames captured and not yet out of the encoder, seen as each burst's result comes |
 | `encoderMedianMs`, `encoderP95Ms` | from a measured capture result reaching the app to its frame out of the encoder: the last frame of each burst |
-| `sensorToOutputMedianMs`, `sensorToOutputP95Ms` | from the frame's `SENSOR_TIMESTAMP` to the frame out of the encoder |
+| `sensorToOutputMedianMs`, `sensorToOutputP95Ms` | from the frame's time on the sensor's clock to the frame out of the encoder |
 | `thermal`, `thermalName` | `PowerManager`'s thermal status, 0 to 6 |
 | `thermalHeadroom` | every 5 s, where Android 11 or newer gives one: 1 is the severe status |
 | `batteryPercent`, `batteryCelsius` | the battery's charge and temperature |
@@ -140,8 +140,8 @@ Read in Android's own documentation and source; the g60 may add limits of its ow
   zoom and crop, and the torch.
 
 **To be tested on the g60**, none of it tried yet: whether the times inside a burst are each frame's own
-(`dtMs` should vary a little there as it does between bursts; exactly even ones would mean the camera itself
-makes them up); whether the session opens at each mode, and goes between
+(any variation of `dtMs` inside a burst would show it; exactly even intervals there beside uneven ones between
+bursts would mean that the camera makes them up); whether the session opens at each mode, and goes between
 the preview and the recording without a stall; the exposure the auto picks under the ring light (the log
 has it once a minute; at 120 fps it cannot be over 8.3 ms); whether the autofocus hunts during a solve;
 whether the AE and AWB locks and an AF trigger hold (this app sets none of them: everything is in auto).
