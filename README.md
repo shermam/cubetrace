@@ -192,18 +192,23 @@ cube with a gyroscope, `gyro.json`, the gyroscope's samples over the attempt (T3
 Timer page lists the session's last 12 solves; "See all" under them, or a session's date on the
 Sessions page, opens the session's page, with all its attempts, its statistics (ao100 too) and the
 storage its clips take. Each list shows a badge on each attempt with clips ("2 clips, 1.6 MB"),
-which opens the clip viewer: the clip plays next to the attempt's moves by time, the one on screen
-highlighted (a click on a move goes to it), and under the video a 3D cube follows it (T3.8): it
-turns with the moves as the picture shows them (the camera's lag from the sync check applied) and,
-when the attempt has a `gyro.json`, tilts and turns as the real cube did, upright at the clip's
-first frame ("Re-zero" makes the current moment upright; "Raw" shows the gyroscope's own frame, whose
+which opens the clip viewer: every camera's clip of the solve at once, a tile each in a grid, played
+as one picture (T6.1), and two buttons above it, Scramble and Solve, to choose the segment. The tiles
+follow one clock, the attempt's own time: each camera's picture is placed by its frames' times less
+its lag from the sync check, so that a turn of the cube falls at the same moment in all of them.
+Under the grid: play and pause (Space), a bar to go anywhere, a step of a frame back and forward (`,`
+and `.`), the speed (0.25×, 0.5×, 1×) and whose sound is heard (the laptop's at first; one tile at a
+time, or none); a double click on a tile shows it on the whole screen. Next to it, the attempt's moves
+by time, the one on screen highlighted (a click on a move goes to it), and under it a 3D cube follows
+the same clock (T3.8): it turns with the moves as the pictures show them and, when the attempt has a
+`gyro.json`, tilts and turns as the real cube did, upright at the start ("Re-zero" makes the current moment upright; "Raw" shows the gyroscope's own frame, whose
 yaw is arbitrary); without one, a line says the orientation is not recorded. The cube is seen
 straight on, from the front (T3.10); under it, Turn ◀ ▶, Tilt ▲ ▼, Behind and Reset view move the
 viewpoint in quarter turns, a drag with the mouse or a finger turns it freely, and Mirror reflects
 the orientation shown, for a camera behind or beside the cube (or a cube whose gyroscope's axes
-differ): the view and the mirror are kept per camera, on the device and, signed in, in the account.
+differ): the view and the mirror are kept per camera (the first tile's), on the device and, signed in, in the account.
 To calibrate, pause where the cube is square to the camera and press Re-zero; if tilts go the other
-way, choose a mirror. Download saves the attempt's files: both MP4s, both frames files, `gyro.json`
+way, choose a mirror. Download saves the attempt's files: every MP4 and frames file, `gyro.json`
 when there is one, and `attempt.json` (Chrome may ask once to allow multiple downloads).
 
 ## Remote cameras
@@ -241,7 +246,7 @@ An attempt filmed by the laptop and a phone has four clips (`laptop.solve.mp4`,
 `phone-rear.solve.mp4`, …), all uploaded with it; it waits up to two minutes after its end for the
 phone's, then goes without them and the session's notes say which are missing (a clip that comes
 later is added and uploaded then). Camera settings → Cameras → "Record remote cameras" (on by
-default) turns this off. The clip viewer names each clip's camera.
+default) turns this off. The clip viewer shows the cameras' clips side by side, each named.
 
 Each phone has a sync check of its own (T4.3): its line under the Timer page's preview runs the
 laptop's check on the phone's camera (draw the phone's framing rectangle around the cube first, on
@@ -388,8 +393,8 @@ segment ends and asks each phone for its two at the same moments: a phone's Clip
 waits for the host; kept on this phone until it has them" until the clip is across, then "each
 attempt’s clips go to the host as they are cut" again (a clip took 1.4 s at the median and 5.7 s at
 most on the owner's Wi-Fi, `docs/DEVICES.md`). The attempt then has eight clips, which its badge
-counts and the clip viewer names by camera, `laptop.scramble.mp4` to `phone-rear-2.solve.mp4`, each
-with its frames file; the webcam's have no sound, the microphone recording with the FaceTime camera's
+counts and the clip viewer plays four at a time, a 2×2 of the segment chosen; the files are
+`laptop.scramble.mp4` to `phone-rear-2.solve.mp4`, each with its frames file; the webcam's have no sound, the microphone recording with the FaceTime camera's
 alone. Signed in, it uploads once the phones' clips are in: eighteen files with the cube's
 `gyro.json` (seventeen for a cube without a gyroscope), nineteen with `session.json` now and then,
 about 85 MB, each a file of the day's quota (Cloud, below): 8,000 files and 40 GB a day hold about

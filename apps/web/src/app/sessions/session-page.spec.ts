@@ -229,7 +229,10 @@ describe('SessionPage', () => {
     expect(TestBed.inject(ClipViewing).index()).toBe(15);
     const viewer = element.querySelector('[data-testid="clip-viewer"]');
     expect(viewer?.querySelector('h2')?.textContent).toBe('Attempt 15');
-    expect(reads).toEqual([`${SESSION_A}/15/laptop.solve.mp4`]);
+    expect(reads).toEqual([
+      `${SESSION_A}/15/laptop.solve.frames.json`,
+      `${SESSION_A}/15/laptop.solve.mp4`,
+    ]);
 
     fixture.destroy();
     expect(TestBed.inject(ClipViewing).index()).toBeNull();

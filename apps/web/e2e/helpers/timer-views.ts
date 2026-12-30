@@ -1,4 +1,5 @@
-import { type Page, test } from '@playwright/test';
+import { type VideoClip, clipHostMs } from '@cubetrace/core';
+import { type Locator, type Page, expect, test } from '@playwright/test';
 
 // A record of everything the Timer page renders, for the states the demo cube passes through within
 // a frame at speed 20: the armed attempt (the solution's first move comes as soon as the scramble's
@@ -119,4 +120,60 @@ export function viewAfter(
     );
   }
   return index;
+}
+
+// The clip viewer (docs/PLAN.md T6.1): a tile per camera, played by one clock.
+
+/** Where a tile of the clip viewer stands. */
+export interface TilePlace {
+  readonly camera: string;
+  /** Its video's `currentTime`. */
+  readonly seconds: number;
+  /** The world's instant its picture shows, on the host clock. */
+  readonly worldMs: number;
+}
+
+/**
+ * The viewer's grid once every tile's video has loaded and the transport is enabled: the cameras of
+ * its tiles, in their order.
+ */
+export async function loadedTiles(viewer: Locator): Promise<string[]> {
+  await expect(viewer.getByTestId('clip-play')).toBeEnabled({ timeout: 15_000 });
+  return viewer
+    .getByTestId('clip-tile')
+    .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-camera') ?? ''));
+}
+
+/** Moves the viewer's scrub bar to `seconds` into the segment's extent. */
+export async function scrubTo(viewer: Locator, seconds: number): Promise<void> {
+  await viewer.getByTestId('clip-scrub').evaluate((bar: HTMLInputElement, seconds) => {
+    bar.value = String(seconds);
+    bar.dispatchEvent(new Event('input', { bubbles: true }));
+  }, seconds);
+}
+
+/** Where every tile stands at one moment, by the entries of `clips` (attempt.json's `video`). */
+export async function tilePlaces(
+  viewer: Locator,
+  clips: readonly VideoClip[],
+): Promise<TilePlace[]> {
+  const times = await viewer.getByTestId('clip-video').evaluateAll((videos) =>
+    (videos as HTMLVideoElement[]).map((video) => ({
+      file: video.dataset['file'],
+      seconds: video.currentTime,
+    })),
+  );
+  return times.map(({ file, seconds }) => {
+    const clip = clips.find((entry) => entry.file === file);
+    if (clip === undefined) {
+      throw new Error(`No clip ${String(file)} in the attempt.`);
+    }
+    return { camera: clip.camera, seconds, worldMs: clipHostMs(clip, seconds) };
+  });
+}
+
+/** How far apart the tiles' pictures are in the world's time, in ms: 0 when they show one instant. */
+export async function tilesApartMs(viewer: Locator, clips: readonly VideoClip[]): Promise<number> {
+  const worlds = (await tilePlaces(viewer, clips)).map((place) => place.worldMs);
+  return Math.max(...worlds) - Math.min(...worlds);
 }

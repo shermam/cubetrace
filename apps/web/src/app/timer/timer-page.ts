@@ -396,6 +396,7 @@ export class TimerPage {
     const target = event.target;
     if (
       this.dialogs.isOpen() ||
+      this.viewing.index() !== null ||
       (target instanceof HTMLElement &&
         (target.isContentEditable || target.closest('input, textarea, select, dialog') !== null))
     ) {

@@ -26,6 +26,7 @@ import { Ajv2020 } from 'ajv/dist/2020';
 import { exportSession } from './helpers/export';
 import { fixtureSolve } from './helpers/fixtures';
 import { currentSessionId, demoPath, expectSolves, replayDemo, solveRows } from './helpers/timer';
+import { loadedTiles, scrubTo } from './helpers/timer-views';
 
 // The recording in the timer (docs/PLAN.md, T2.4) with Chrome's fake camera at 30 fps and its fake
 // microphone (the prompts answered "Allow"), and the demo cube: every attempt gets a clip of its
@@ -547,7 +548,9 @@ test("with the demo cube's gyroscope on, each attempt gets its gyro.json, with t
       .filter((move) => move.hostMs <= clipHostMs(solveClip, seconds))
       .map((move) => move.m)
       .join(' ');
-  const duration = await video.evaluate((element: HTMLVideoElement) => element.duration);
+  // One clip: the extent the viewer plays is the clip's, from its first frame to its last.
+  await loadedTiles(viewer);
+  const duration = Number(await viewer.getByTestId('clip-scrub').getAttribute('max'));
   const middle = clipSeconds(
     solveClip,
     ((second.events.solveStart ?? 0) + (second.events.solveEnd ?? 0)) / 2,
@@ -566,9 +569,7 @@ test("with the demo cube's gyroscope on, each attempt gets its gyro.json, with t
   await expect(highlighted).toHaveCount(0);
 
   // A seek into the middle of the solve: the state rebuilt at once, the orientation of that moment.
-  await video.evaluate((element: HTMLVideoElement, seconds) => {
-    element.currentTime = seconds;
-  }, middle);
+  await scrubTo(viewer, middle);
   await expect
     .poll(async () => angleBetween(await quaternion(), shownAt(middle)), { timeout: 10_000 })
     .toBeLessThan(0.5);
@@ -578,10 +579,13 @@ test("with the demo cube's gyroscope on, each attempt gets its gyro.json, with t
 
   // Playing on to the end: the cube turns with the picture to the orientation of the clip's last
   // frame, and makes the rest of the moves; the last one is highlighted.
-  await video.evaluate((element: HTMLVideoElement) => element.play());
-  await expect
-    .poll(() => video.evaluate((element: HTMLVideoElement) => element.ended), { timeout: 30_000 })
-    .toBe(true);
+  const play = viewer.getByTestId('clip-play');
+  await play.click();
+  await expect(play).toHaveText(/Pause/);
+  await expect(play).toHaveText(/Play/, { timeout: 30_000 });
+  await expect(viewer.getByTestId('clip-time')).toHaveText(
+    `${duration.toFixed(2)} / ${duration.toFixed(2)} s`,
+  );
   await expect
     .poll(async () => angleBetween(await quaternion(), shownAt(duration)), { timeout: 10_000 })
     .toBeLessThan(0.5);
@@ -590,9 +594,7 @@ test("with the demo cube's gyroscope on, each attempt gets its gyro.json, with t
   await expect(highlighted).toHaveText(new RegExp(`${solveMoves[solveMoves.length - 1].m}$`));
 
   // Back to the start: upright again, nothing made (the seek rebuilds the state).
-  await video.evaluate((element: HTMLVideoElement) => {
-    element.currentTime = 0;
-  });
+  await scrubTo(viewer, 0);
   await expect
     .poll(async () => angleBetween(await quaternion(), IDENTITY), { timeout: 10_000 })
     .toBeLessThan(0.01);
@@ -602,6 +604,7 @@ test("with the demo cube's gyroscope on, each attempt gets its gyro.json, with t
   // The cube under the video, as wide as it and about half as tall (T3.10), seen straight on by
   // default: the player's camera level with the cube and in front (its orbit's latitude and
   // longitude 0), the mirror none.
+  await cube.scrollIntoViewIfNeeded();
   const videoBox = (await video.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
   const cubeBox = (await cube.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
   expect(cubeBox.y).toBeGreaterThanOrEqual(videoBox.y + videoBox.height);
@@ -677,9 +680,7 @@ test("with the demo cube's gyroscope on, each attempt gets its gyro.json, with t
   // The mirror: the orientation at the solve's middle, reflected left–right, and kept.
   await mirror.selectOption('left-right');
   await expect.poll(keptChoice).toMatchObject({ mirror: 'left-right' });
-  await video.evaluate((element: HTMLVideoElement, seconds) => {
-    element.currentTime = seconds;
-  }, middle);
+  await scrubTo(viewer, middle);
   await expect
     .poll(async () => angleBetween(await quaternion(), mirrored(shownAt(middle), 'left-right')), {
       timeout: 10_000,

@@ -11,6 +11,7 @@ import { ADA, type FakeBucket, fakeAccount, fakeAccountState, fakeBucket } from 
 import { RECORDING, bend, fileText, installation, pill, syntheticCamera } from './helpers/remote';
 import { fakeSignaling } from './helpers/signaling';
 import { currentSessionId, demoPath, expectSolves, replayDemo, solveRows } from './helpers/timer';
+import { loadedTiles, scrubTo, tilePlaces, tilesApartMs } from './helpers/timer-views';
 
 // A remote camera's clips (docs/PLAN.md T4.2, docs/RTC.md §9) with two pages of one browser, paired
 // as remote-camera.spec.ts pairs them (the BroadcastChannel signaling, the real RTCPeerConnection on
@@ -231,6 +232,62 @@ async function uploadAsReal(page: Page, sessionId: string): Promise<void> {
   );
 }
 
+/** A frame of the fake cameras, 30 fps, in ms. */
+const FRAME_MS = 1000 / 30;
+
+/**
+ * The viewer's solve tiles play one clock (T6.1): at a move clicked, each picture is at the move's
+ * time in the world; after a second of playing, they are within a frame of one another, and played
+ * there rather than by seek after seek.
+ */
+async function checkOneClock(viewer: Locator, record: AttemptRecord): Promise<void> {
+  const move = record.moves.find((entry) => entry.phase === 'solve');
+  await viewer.getByTestId('clip-move').first().getByRole('button').click();
+  await expect
+    .poll(async () =>
+      Math.max(
+        ...(await tilePlaces(viewer, record.video)).map((place) =>
+          Math.abs(place.worldMs - (move?.hostMs ?? 0)),
+        ),
+      ),
+    )
+    .toBeLessThan(FRAME_MS);
+
+  // From a second and a half before the move, where both clips have a picture (each begins 3 s or
+  // more before the solve).
+  await expect(viewer.getByTestId('clip-time')).not.toHaveText(/^\s*0\.00/);
+  const at = Number(await viewer.getByTestId('clip-scrub').inputValue());
+  await scrubTo(viewer, at - 1.5);
+  await expect.poll(() => tilesApartMs(viewer, record.video)).toBeLessThan(1);
+  const [before] = await tilePlaces(viewer, record.video);
+  await viewer.getByTestId('clip-video').evaluateAll((videos) => {
+    for (const video of videos) {
+      video.addEventListener('seeking', () => {
+        video.dataset['seeks'] = String(Number(video.dataset['seeks'] ?? 0) + 1);
+      });
+    }
+  });
+  const play = viewer.getByTestId('clip-play');
+  await play.click();
+  await expect
+    .poll(async () => (await tilePlaces(viewer, record.video))[0].seconds - before.seconds, {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(1);
+  await expect
+    .poll(() => tilesApartMs(viewer, record.video), { intervals: [50] })
+    .toBeLessThan(FRAME_MS);
+  const seeks = await viewer
+    .getByTestId('clip-video')
+    .evaluateAll((videos) =>
+      (videos as HTMLVideoElement[]).map((video) => Number(video.dataset['seeks'] ?? 0)),
+    );
+  expect(Math.max(...seeks), `seeks while playing: ${seeks.join(', ')}`).toBeLessThanOrEqual(3);
+  // Paused, both stand at one instant again.
+  await play.click();
+  await expect.poll(() => tilesApartMs(viewer, record.video)).toBeLessThan(1);
+}
+
 test("a paired phone's clips come into the attempt's folder: four clips, its times converted from its clock, a transfer cut in the middle resumed, nine files uploaded", async ({
   context,
   page,
@@ -319,17 +376,22 @@ test("a paired phone's clips come into the attempt's folder: four clips, its tim
     timeout: 15_000,
   });
 
-  // The clip viewer names each clip's camera, and plays the phone's.
+  // The clip viewer: two buttons, and a tile per camera, the host's first, on one clock.
   const badge = solveRows(page).getByTestId('clip-badge');
   await expect(badge).toHaveText(/^\s*4 clips, [\d.]+ [kM]B\s*$/, { timeout: 15_000 });
   await badge.click();
   const viewer = page.getByTestId('clip-viewer');
-  await expect(viewer.getByTestId('clip-segment')).toHaveCount(4);
-  await viewer
-    .locator('[data-testid="clip-segment"][data-camera="laptop-2"][data-segment="solve"]')
-    .click();
-  await expect(viewer.getByTestId('clip-facts')).toContainText('laptop-2.solve.mp4: ');
-  await expect(viewer.locator('video')).toHaveAttribute('src', /^blob:/);
+  await expect(viewer.getByTestId('clip-segment')).toHaveText(['Scramble', 'Solve']);
+  expect(await loadedTiles(viewer)).toEqual(['laptop', 'laptop-2']);
+  await expect(viewer.getByTestId('clip-tile-camera')).toHaveText(['laptop', 'laptop-2']);
+  await checkOneClock(viewer, record);
+  // The scramble's button switches every tile.
+  await viewer.getByTestId('clip-segment').first().click();
+  expect(await loadedTiles(viewer)).toEqual(['laptop', 'laptop-2']);
+  for (const video of await viewer.getByTestId('clip-video').all()) {
+    await expect(video).toHaveAttribute('data-file', /\.scramble\.mp4$/);
+    await expect(video).toHaveAttribute('src', /^blob:/);
+  }
   await viewer.getByRole('button', { name: 'Close' }).click();
 
   // Uploaded with the attempt: its nine files and session.json, each once.
@@ -530,20 +592,14 @@ test('two phones of one name and one camera name: two labels, two pictures, each
     expect(text).not.toContain(id.slice(0, 8));
   }
 
-  // The clip viewer's buttons: the four, each named after its phone's label (in the order the clips
-  // came).
+  // The clip viewer's tiles: each phone's, named after its label.
   const badge = solveRows(page).getByTestId('clip-badge');
   await expect(badge).toHaveText(/^\s*4 clips, [\d.]+ [kM]B\s*$/, { timeout: 15_000 });
   await badge.click();
   const viewer = page.getByTestId('clip-viewer');
-  await expect(viewer.getByTestId('clip-segment')).toHaveCount(4);
-  const buttons = await viewer.getByTestId('clip-segment').allTextContents();
-  expect(buttons.map((button) => button.replace(/\s+/gu, ' ').trim()).sort()).toEqual([
-    'Scramble · laptop-rear',
-    'Scramble · laptop-rear-2',
-    'Solve · laptop-rear',
-    'Solve · laptop-rear-2',
-  ]);
+  await expect(viewer.getByTestId('clip-segment')).toHaveText(['Scramble', 'Solve']);
+  expect(await loadedTiles(viewer)).toEqual(['laptop-rear', 'laptop-rear-2']);
+  await expect(viewer.getByTestId('clip-tile-camera')).toHaveText(['laptop-rear', 'laptop-rear-2']);
   await viewer.getByRole('button', { name: 'Close' }).click();
 
   // The diagnostics tell the two phones apart: each phone's events say its installation, and the

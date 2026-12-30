@@ -8,6 +8,11 @@ const port = 4200;
 // The production build under the GitHub Pages path, for pwa.spec.ts (which has this URL too).
 const pagesPort = 4300;
 const inCi = Boolean(process.env['CI']);
+// A Chromium already on the machine, for where `playwright install` cannot download the pinned one:
+// the path of its executable. Unset (as in CI), Playwright's own. A spec with launch options of its
+// own (`test.use({ launchOptions })`, the fake camera's flags) replaces these whole, the path too: for
+// those, give Playwright a PLAYWRIGHT_BROWSERS_PATH whose folders of the pinned revision link to it.
+const chromium = process.env['CUBETRACE_E2E_CHROMIUM'];
 // The specs that record Chrome's fake camera, encoding 1080p30 in software in the capture worker:
 // one at a time, in a project of their own. Two encoders at once on four CPUs cost the camera frames
 // and hold back the demo cube's timers, which recording.spec.ts and capture.spec.ts measure (lost
@@ -33,6 +38,7 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${String(port)}`,
     trace: 'retain-on-failure',
+    ...(chromium === undefined ? {} : { launchOptions: { executablePath: chromium } }),
   },
   projects: [
     // First, so that the next of its specs starts as soon as one ends.
