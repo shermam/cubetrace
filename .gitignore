@@ -10,6 +10,14 @@ functions/lib/
 coverage/
 *.tsbuildinfo
 
+# The Android app (android/)
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+
 # Test output (Playwright, Vitest browser mode)
 playwright-report/
 test-results/
