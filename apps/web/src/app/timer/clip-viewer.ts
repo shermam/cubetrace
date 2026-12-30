@@ -130,7 +130,7 @@ interface ClipFile {
 const NOT_READ: ClipFile = { url: null, timing: null, error: null, loaded: false };
 
 /** A clip of the segment, as a tile of the grid shows it. */
-export interface ClipTile extends TimedClip, ClipFile {
+interface ClipTile extends TimedClip, Omit<ClipFile, 'timing'> {
   /** Deleted from this device once uploaded (T3.3). */
   readonly cloud: boolean;
   /** "1920×1080 · 29.9 fps": the size, and the rate its frames file says. */
