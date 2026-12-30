@@ -51,6 +51,11 @@ Each recording is a folder, `soak-<start>`, in the app's own storage:
 adb pull /sdcard/Android/data/io.github.shermam.cubetrace.camera/files/soaks
 ```
 
+The frames files keep to schema 2 but for `segment`, which is `"soak"`: `frames.schema.json` lists
+`scramble` and `solve` only, so a reader that checks against it refuses them for that one field. With an
+`UNKNOWN` timestamp source (not the g60's) `t0HostMs` goes through the arrival fit; the schema has no field
+to say so, and the log does.
+
 A 1080p120 recording takes about 90 MB a minute, 2.7 GB for a soak; it stops by itself when under
 300 MB are free.
 
