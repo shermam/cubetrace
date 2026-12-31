@@ -10,6 +10,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -210,6 +211,32 @@ class SampleRingTest {
         }
         writer.join(10_000)
         assertEquals(0, folder.root.list()!!.size)
+    }
+
+    @Test
+    fun aClearWhileAFileIsOpenedLeavesNoFrameOfADeletedOne() {
+        var clearing = false
+        lateinit var ring: SampleRing<String>
+        ring =
+            SampleRing(folder.root, keepNs = 6 * S, partNs = 2 * S, open = { file ->
+                if (clearing) ring.clear()
+                RandomAccessFile(file, "rw").channel
+            })
+        fun add(k: Int) =
+            ring.append(data(k), k * 100_000L, k % 10 == 0, 0, { "a" })!!.also { ring.time(it, k * S / 10, null) }
+        (0 until 20).forEach(::add)
+        // The next file is due at 2 s.
+        clearing = true
+        add(20)
+        clearing = false
+        (21 until 30).forEach(::add)
+        assertEquals("the window is older than the phone's buffer", refusal { ring.cut(0, S) })
+        val cut = ring.cut(S, 5 * S / 2)
+        assertEquals((20..25).toList(), cut.frames())
+        assertTrue(cut.truncatedStart)
+        cut.samples.forEachIndexed { k, sample -> assertArrayEquals(data(20 + k), ring.read(sample)) }
+        ring.release(cut)
+        assertEquals(1, folder.root.list()!!.size)
     }
 
     @Test

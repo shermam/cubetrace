@@ -243,6 +243,27 @@ describe('RemoteControlsSource', () => {
       expect(source.state()).toBe('ready');
     });
 
+    it('says that the phone went back from a mode it had answered with, once its camera is back', async () => {
+      answer(inMode('1080p120'));
+      const done = source.setCaptureMode('720p240');
+      deliver();
+      source.cameraChanged(false);
+      source.cameraChanged(true);
+      answer(inMode('720p240'));
+      await done;
+      expect(source.error()).toBeNull();
+      // It opened and gave no frame: nothing is pending any more, and the phone says why all the same.
+      phone.send({ type: 'controls-failed', message: 'No frame came: back to 1080p120.' });
+      deliver();
+      source.cameraChanged(false);
+      source.cameraChanged(true);
+      answer(inMode('1080p120'));
+      expect(source.values().mode).toBe('1080p120');
+      expect(source.error()).toBe('No frame came: back to 1080p120.');
+      expect(source.busy()).toBe(false);
+      expect(outcomes.map((o) => o.outcome)).toEqual(['ok']);
+    });
+
     it('is given up after 10 s, and the camera that did not come back is said to be off', async () => {
       answer(inMode('1080p120'));
       const done = source.setCaptureMode('720p240');

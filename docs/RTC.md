@@ -815,7 +815,9 @@ controls {drift: []} ─▶  (once a reading agrees)          the words go
    panel waits, its controls disabled and in their place while the camera is off, for 10 s at most
    (`SET_MODE_TIMEOUT_MS`, some two seconds being usual). The phone refuses (`controls-failed`) a mode it does
    not list, a mode with other controls beside it, and any change while one is under way; and when its camera
-   does not open in the new mode it says so and goes back to the one before. A lock is undone by the change.
+   does not open in the new mode, or opens and gives no frame, it says so (`controls-failed`) and goes back to
+   the one before. The second is found out some 3 s after the phone answered with the new mode, so that
+   `controls-failed` comes with no change in flight, and the panel shows its words all the same. A lock is undone by the change.
    The mode is no control for the watchdog: what the phone says is the truth, and nothing sets it back.
 
 ## 12. The native camera (N2b)

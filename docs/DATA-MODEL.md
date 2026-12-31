@@ -351,7 +351,10 @@ replaced by the camera as it was opened again, so that the session's entries, it
 and its clips always name the same device. So a native camera whose capture mode changes within the
 session (N4, `docs/RTC.md` §11) keeps its label, and its entry's `settings` (`width`, `height`,
 `frameRate`) are those of the mode it was last in; a clip's own `width`, `height` and `fpsNominal` (§7)
-are those it was recorded in. The app tells two devices apart by the browser's name
+are those it was recorded in. Its `clock.cameras` entry is kept across the change, being the label's:
+the clips of the new mode take the lag that the check measured in the old one (`syncResidualMs`, and the
+base of `motionLagMs`). For frames timed by the sensor the difference expected is that of the exposures,
+a few ms, well under a check's spread; a new check after the change is advised, and replaces it. The app tells two devices apart by the browser's name
 for them (`deviceLabel`) and, for two of one name (two webcams of one model), by the browser's id
 for them, which no record keeps (it identifies the browser's installation): it knows the ids of the
 cameras that recorded since the page loaded, so after a reload a camera of a shared name takes the

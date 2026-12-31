@@ -216,7 +216,10 @@ class Rig(private val context: Context, private val diagnostics: Diagnostics) {
     /** The camera goes to another mode, by the phone's own button. */
     fun onModeChange() = scheduler.post { controls.onSwitch() }
 
-    /** The camera did not open in the mode it was going to. */
+    /** The host's change of mode is not taken, for one of the phone's own is under way. */
+    fun onModeRefused(why: String) = scheduler.post { controls.onSwitchRefused(why) }
+
+    /** The camera did not open in the mode it was going to, or gave nothing in it, and is as it was. */
     fun onModeFailed(why: String) = scheduler.post { controls.onSwitchFailed(why) }
 
     private fun cameraChanged() =

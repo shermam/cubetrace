@@ -44,13 +44,12 @@ class SampleRing<F : Any>(
     private val folder: File,
     private val keepNs: Long = KEEP_NS,
     private val partNs: Long = PART_NS,
-    /** Writes the frame's bytes at that place of a file; the tests' own, to be slow. */
+    /** Opens a file of the ring, and writes a frame's bytes at that place of one; the tests have their own. */
+    private val open: (File) -> FileChannel = ::openFile,
     private val write: (FileChannel, ByteBuffer, Long) -> Unit = ::writeFully,
 ) {
     /** A file of frames, begun at a keyframe. */
-    internal class Part(val file: File, val firstPtsUs: Long) {
-        val channel: FileChannel = RandomAccessFile(file, "rw").channel
-
+    internal class Part(val file: File, val channel: FileChannel, val firstPtsUs: Long) {
         /** The appending thread's. */
         var size = 0L
 
@@ -109,7 +108,7 @@ class SampleRing<F : Any>(
             into?.let { it.users += 1 }
         }
         val target =
-            into ?: Part(File(folder, "ring-${(made++).toString().padStart(6, '0')}.bin"), ptsUs).also {
+            into ?: newPart(ptsUs).also {
                 it.users = 1
                 deleting { gone ->
                     part = it
@@ -131,6 +130,11 @@ class SampleRing<F : Any>(
         } finally {
             deleting { gone -> leave(target, gone) }
         }
+    }
+
+    private fun newPart(firstPtsUs: Long): Part {
+        val file = File(folder, "ring-${(made++).toString().padStart(6, '0')}.bin")
+        return Part(file, open(file), firstPtsUs)
     }
 
     /** The recording ended: its frames stay to be cut, and the next frame begins another. */
@@ -236,6 +240,8 @@ class SampleRing<F : Any>(
             takes.flatMap { it.samples }.map { it.part }.distinct().forEach { drop(it, gone) }
             part?.let { drop(it, gone) }
             part = null
+            // An append that is opening a file still has its take, and puts it back with the frame it writes.
+            takes.forEach { it.samples.clear() }
             takes.clear()
         }
 
@@ -281,6 +287,8 @@ class SampleRing<F : Any>(
         const val KEEP_NS = 180_000_000_000L
         const val PART_NS = 10_000_000_000L
         const val OFFSET_FRAMES = 500
+
+        fun openFile(file: File): FileChannel = RandomAccessFile(file, "rw").channel
 
         fun writeFully(channel: FileChannel, data: ByteBuffer, at: Long) {
             val start = at - data.position()

@@ -314,9 +314,14 @@ class RigControls(
         switching = true
     }
 
-    /** The camera did not open in the mode asked for. */
+    /** A change asked for came while the phone's own is under way, which goes on. */
+    fun onSwitchRefused(why: String) = fail(why)
+
+    /**
+     * The camera did not open in the mode asked for, or opened and gave no frame, which is found out seconds
+     * after [onCamera] told the host of the new mode: so the host is told in either case.
+     */
     fun onSwitchFailed(why: String) {
-        if (!switching) return
         switching = false
         fail(why)
         report(always = true)

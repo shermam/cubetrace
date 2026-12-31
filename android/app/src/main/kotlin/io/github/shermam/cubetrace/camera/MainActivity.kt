@@ -262,7 +262,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     /** The host asks for a mode: what answers it is the camera opened, or its failure. */
     private fun toMode(id: String) {
         val asked = camera?.modes?.firstOrNull { it.id == id }
-        if (asked == null || switching() || !ready) {
+        if (switching()) return rig.onModeRefused("The phone is changing its mode: wait until its camera is back.")
+        if (asked == null || !ready) {
             return rig.onModeFailed("The phone could not change its mode: its camera was not ready.")
         }
         changeMode(asked)
@@ -437,8 +438,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     }
 
     override fun onRow(row: SoakRow, droppedShare: Double, files: Int) {
-        // It records: the mode is good.
-        if (row.encodedFrames > 0 && endedBy == null && !switching()) modeBefore = null
+        // Still recording past the time in which a stream that fell silent is found out: the mode is good.
+        if (row.second >= MODE_PROVEN_S && row.encodedFrames > 0 && endedBy == null && !switching()) modeBefore = null
         if (forRig) rig.onFps(row.sensorFps)
         minutes?.add(row, files, engine?.lockStage ?: LockControl.Stage.UNLOCKED)?.let {
             diagnostics.record("recording.minute", it)
@@ -761,6 +762,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     private companion object {
         const val RIG_RETRY_MS = 10_000L
         const val TURN_SETTLES_MS = 1_500L
+
+        /** Over the engine's three seconds of silence, with the second in which it looks. */
+        const val MODE_PROVEN_S = 5
         const val MATCH = FrameLayout.LayoutParams.MATCH_PARENT
         const val WRAP = FrameLayout.LayoutParams.WRAP_CONTENT
     }

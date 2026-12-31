@@ -99,7 +99,7 @@ not record. **Leave** ends the pairing.
 **The mode can be changed while paired**, by its button here or by **Capture → Mode** on the host's panel of the phone.
 The recording ends, the camera opens again in the new mode and another recording begins, by itself, in a second or
 two. Change it between attempts: a clip across the change keeps only its longer part. Lock again after it, since the
-camera opens in auto. If the camera does not open in the new mode, the app goes back to the one before and tells the
+camera opens in auto. If the camera does not open in the new mode, or gives no frame in it, the app goes back to the one before and tells the
 host. Holding the button for the encoder's settings works only before Pair.
 
 The app keeps speaking the web companion's protocol because both are tested against the same examples,

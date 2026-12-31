@@ -275,8 +275,6 @@ class RigPartsTest {
     @Test
     fun aModeTheCameraDoesNotOpenInIsSaid() {
         controls.attach(channel)
-        controls.onSwitchFailed("nobody asked")
-        assertTrue(channel.of("controls-failed").isEmpty())
         setMode("720p240")
         cameraOn = false
         controls.onCamera()
@@ -285,6 +283,45 @@ class RigPartsTest {
         cameraOn = true
         controls.onCamera()
         assertEquals("1080p120", last().map("values")["mode"])
+    }
+
+    @Test
+    fun aModeThatOpensAndStaysSilentIsSaidThoughItWasAnswered() {
+        controls.attach(channel)
+        setMode("720p240")
+        cameraOn = false
+        controls.onCamera()
+        // The session is configured: the host has its answer, and no frame ever comes.
+        mode = hd
+        cameraOn = true
+        controls.onCamera()
+        assertEquals("720p240", last().map("values")["mode"])
+        controls.onSwitchFailed("No frame came: back to 1080p120.")
+        assertEquals("No frame came: back to 1080p120.", channel.of("controls-failed").single().text("message"))
+        cameraOn = false
+        controls.onCamera()
+        mode = fullHd
+        cameraOn = true
+        controls.onCamera()
+        assertEquals("1080p120", last().map("values")["mode"])
+    }
+
+    @Test
+    fun aRefusalWhileThePhonesOwnChangeIsUnderWayDoesNotEndIt() {
+        controls.attach(channel)
+        // The host's request and the phone's button at once: the button was first at the camera.
+        setMode("720p240")
+        controls.onSwitch()
+        controls.onSwitchRefused("The phone is changing its mode.")
+        assertEquals(1, channel.of("controls-failed").size)
+        controls.onLock(LockControl.Stage.HELD)
+        assertEquals("the old mode is not said on the way", 1, channel.of("controls").size)
+        setMode("720p240")
+        assertEquals("still under way", 2, channel.of("controls-failed").size)
+        assertEquals(listOf("720p240"), asked)
+        mode = hd
+        controls.onCamera()
+        assertEquals("720p240", last().map("values")["mode"])
     }
 
     @Test
