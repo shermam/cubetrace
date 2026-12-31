@@ -18,7 +18,7 @@ Status legend: ⬜ not started · 🟦 in progress (branch named) · 🟨 in rev
 | 3. Cloud | Firebase auth, session index, upload queue with signed URLs (R2 or GCS by configuration), budget alert, QA view across devices. | ✅ 0.3.0 (2026-10-02: T3.0–T3.6 merged and deployed; the tag from the GitHub UI on 2896591 or later). Follow-ups T3.6–T3.9 merged the same day (the installed app's sign-in, the cube's whole record, the 3D cube in the clip viewer, the diagnostics events), for 0.4.0 |
 | 4. Remote cameras | WebRTC pairing by QR, clock sync, remote cuts, clip transfer over the data channel. | ✅ 0.4.0 (2026-10-04: T4.0–T4.4, T4.2a and T4.2b merged and deployed; the tag from the GitHub UI on 16ad587). Open: #61 closes when a pairing stays converged for 20 minutes; the measured cells of `docs/DEVICES.md` |
 | 5. The rig's eyes and hands | The phone's picture at full size with its health, remote camera controls from the laptop, the host's capture latency measured per attempt, every phone's clips, the laptop's cameras more than one. | ✅ 0.5.0 (2026-10-15: T5.1–T5.3 on 10-09 and 10-15, T5.2a, T5.6 and T5.5 added from the first week's events and the owner's asks, T5.4; merged and deployed; the tag from the GitHub UI on c6e153b pending, v0.4.0's on 16ad587 too). Open: issue #67 until the "After T5" round; the cells of `docs/DEVICES.md` |
-| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | 🟦 T6.1 merged 2026-12-30; N1 in review (#77), running on the g60 |
+| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | 🟦 T6.1 merged 2026-12-30; N1 merged 2026-12-31 (#77); N2a in progress |
 | 7. Community | consent flow, quotas, delete-my-data, community mode. | ⬜ |
 
 ## Phase 1 task board
@@ -3187,16 +3187,42 @@ USB webcam gives the laptop 60 since T5.5). A second g60 is on the owner's desk 
   the light that 8 ms of exposure leave); N2 builds the companion's subset only once N1's soak test
   passed. Found impossible at any step, the step's outcome says so and the phase stops there: a
   native 60 is not worth N2 while the webcam gives 60.
+- **One key signs every debug build, and it is not in the repository.** A PKCS12 keystore made on
+  2026-12-31 (the conventional `android` password and `androiddebugkey` alias of Android's debug keys)
+  signs the APK in CI and on the owner's machine, so that a build installs over the one before (N1's
+  CI signed each run with a new key: an uninstall, and the recordings lost, at every update) and so
+  that the Firebase project knows the app by one certificate: its Android app
+  (`io.github.shermam.cubetrace.camera`) was registered that day by the coordinator through the
+  Firebase Management API with this key's SHA-1 (`E0:C4:9B:0E:CE:F1:88:1C:1B:01:F5:5E:D5:19:63:2B:47:87:51:30`)
+  and SHA-256, which Google's sign-in checks. The key and the app's `google-services.json` live
+  outside git (`android/keystore/` and `android/app/google-services.json` are ignored): on the owner's
+  machine as files, and in the repository's Actions secrets `ANDROID_DEBUG_KEYSTORE_B64` (the keystore
+  in base64) and `GOOGLE_SERVICES_JSON` (the file as it is), which `android.yml` writes into place
+  before the build; the coordination container holds the coordinator's copies. A build without the two
+  files still compiles and runs, signed with the machine's own debug key and without an account (the
+  Gradle build applies the Google services plugin only when the file is there), so that a contributor
+  needs neither. Another key (a release key, a new debug one) means its fingerprints added to the
+  Firebase app (`docs/USER-ACTIONS.md`).
+- **The phone's evidence goes to the cloud by itself.** The owner pulls nothing by hand after a round:
+  the native app writes diagnostics events into `users/{uid}/events` as the web app does (schema 1, the
+  same rules, the same round report) and sends the small files of each recording (the CSV, the report,
+  the frames files, its own log; never an MP4, never a picture) into the account's folder of the
+  bucket, `users/{uid}/diagnostics/…`, through a signed URL of a new function, under the account's
+  daily quota; the coordinator reads a round with `npm run round-report` and `gcloud storage ls`.
+- **Sign-in on the phone is Google's, through Credential Manager**, into the same Firebase account as
+  the host (the rules want one account on both devices); the account's record `users/{uid}` is the web
+  app's to create, and the phone writes nothing to it but its subcollections.
 
 | Id | Task | Depends on | Status |
 |---|---|---|---|
 | T6.1 | `web`: the clip viewer as a grid played as one: two segment buttons, every camera's clip of the segment in a grid, one transport (play, pause, scrub, step, speed, the sound of one tile), the attempt's clock as the master, the cube following it | T5.5 | ✅ 2026-12-30 (#76) |
 | N0 | the Moto g60's Camera2 capabilities, read with `adb shell dumpsys media.camera` by the owner: the high-speed configurations, the normal fps ranges and the timestamp source, into `docs/DEVICES.md` | — | ✅ 2026-12-30 (the owner's dump: 1080p at 120 and 720p at 240 listed, timestamps REALTIME) |
-| N1 | `android`: the capture alone: preview, recording at the camera's best fps with every frame's time, MP4 and frames files on the phone, the soak test and its report | N0 | 🟨 #77 |
-| N2 | `android`: a camera of the rig: sign-in, pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N1 | ⬜ |
-| N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2 | ⬜ |
+| N1 | `android`: the capture alone: preview, recording at the camera's best fps with every frame's time, MP4 and frames files on the phone, the soak test and its report | N0 | ✅ 2026-12-31 (#77) |
+| N2a | `android` + `functions`: sign-in with Google, one signing key for every build, and the phone's evidence into the cloud by itself: diagnostics events as the web app's and each recording's small files (CSV, report, frames files, the app's log) into the bucket through a new signed-upload function | N1 | 🟨 |
+| N2b | `android`: a camera of the rig: pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N2a | ⬜ |
+| N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2b | ⬜ |
 
-Waves: T6.1 first (one agent); N0 by the owner meanwhile; N1 → N2 → N3, one agent at a time.
+Waves: T6.1 first (one agent); N0 by the owner meanwhile; N1 → N2a → N2b → N3, one agent at a time.
 
 ### T6.1 — `web`: the clip viewer as a grid played as one
 
@@ -3356,13 +3382,137 @@ Acceptance: the APK from CI installs on the g60 (`adb install`); a 30-minute soa
 found, with its CSV and its files; the frames files parse with `cubetrace-ml`'s reader (`validate`),
 their fps read from the intervals; the owner's verdict on the picture.
 
-### N2 — `android`: a camera of the rig
+**Outcome (2026-12-31, #77).** The g60 holds 1080p120. The owner's first recordings (2026-12-30, the
+room's LED light at night): 3 min 34 s at 1080p120 gave 25,800 frames, none dropped, intervals of 8.3
+and 8.4 ms, the encoder's p95 at 86 ms, the battery at 36.4 °C, the frames' times matching the 6,450
+capture results measured to 0.001 ms; 1 min 42 s at 720p240 dropped 144 frames (0.58 %) in whole
+batches between seconds 80 and 99, absent from the capture results too (lost before the encoder: the
+HAL gives the encoder's stream 48 buffers, six batches at 240, and the encoder's p95 rose to 124 ms),
+and showed the lamp's 120 Hz over the whole frame (2 to 9 % of the luminance by a per-pixel spectrum;
+gone at 120 fps, whose 8.23 ms of exposure integrate the cycle: daylight or a battery light for 240).
+Three lessons of the first APK on the phone: a high-speed batch must target both surfaces from the
+start (batches to the preview alone exhaust its 8 buffers in one burst: a black preview and `wait for
+output buffer return timed out`), so every batch feeds the preview and the encoder, and the encoder's
+frames are dropped unwritten while Record is off; the framework synthesizes the timestamps of a batch's
+frames but the first, so a frame's time is the encoder's presentation time mapped onto the sensor clock
+and checked against the results it has; a listener is unregistered once (`Registration`). Over the
+contract: Lock (an AF trigger, then AE and AWB locked; AF off with a distance as an experiment), the
+encoder's format and bit rate as settings under a long press (HEVC at 12 Mbps the default, the hardware
+encoder `OMX.qcom.video.encoder.hevc`), a CHECK for the light and columns for focus, exposure and ISO in
+the CSV, since at night the 3A sat at the exposure ceiling (8.23 ms, ISO 1600) with the focus hunting
+between 3.5 and 14.3 dioptres. The contracted 30-minute soak, the Lock test and the encoders'
+comparison at 720p240 are the owner's daylight round (`android/README.md`, "The soak"); the owner judged
+the capture viable on these recordings and asked for the companion at once, so N2a starts before it.
+Carried: the AF hunt (Lock to test), the 240 mode's drops, and the CI's APK signed with a new key each
+run, which N2a ends with the project's key.
 
-The companion's subset, over the capture of N1. Contract: (1) **Sign-in and pairing.** Firebase Auth
-with Google (the same account as the host; the Firebase project's Android app registered by the
-owner, `docs/USER-ACTIONS.md`), the pairing by the host's QR (scanned with the camera; ML Kit's
-barcode scanner or ZXing, the choice said) or by the typed code, the token and the peer documents as
-`docs/RTC.md` §5 and `docs/DATA-MODEL.md` §10 have them; the app leaves as the web companion does.
+### N2a — `android` + `functions`: sign-in, one key, and the phone's evidence into the cloud
+
+The account on the phone, and the end of pulling files by hand: after this task the coordinator reads
+a round of the native app from the cloud alone. Contract: (1) **The build.** `android/keystore/
+debug.keystore`, when the file is there, as the `debug` signing config of `app/build.gradle.kts`
+(store and key password `android`, alias `androiddebugkey`; the decisions above), so that CI and the
+owner's machine sign alike and a build installs over the one before, the machine's own debug key
+otherwise; the `com.google.gms.google-services` plugin applied only when `android/app/
+google-services.json` is there (a build without it compiles, runs and records, with the account's
+features off and the screen saying so); the Firebase BoM with `firebase-auth` and
+`firebase-firestore`, `firebase-functions` for the callable, Credential Manager
+(`androidx.credentials`, `androidx.credentials:credentials-play-services-auth`) and
+`com.google.android.libraries.identity.googleid`; the `INTERNET` permission; `versionName` stays the
+root package's version. `android.yml` writes the two files from the repository's secrets
+`ANDROID_DEBUG_KEYSTORE_B64` and `GOOGLE_SERVICES_JSON` before the build, and says in the log, not
+as a failure, when a secret is missing (a fork's run has none). (2) **Sign-in.** Google through Credential Manager (`GetSignInWithGoogleOption`
+on the button, the web client id the plugin generates as `default_web_client_id`; the bottom-sheet
+`GetGoogleIdOption` may come first, the button the fallback on `NoCredentialException`), the id token
+into Firebase Auth (`signInWithCredential`), kept across starts by the SDK; a Sign out; the account's
+email on the status line, and the screen's state when signed out (Record works signed out: the
+capture never waits for the account, the evidence does). The phone writes nothing to `users/{uid}`
+itself: the web app creates the record, and the rules refuse other fields anyway. (3) **The device.**
+An installation id, a UUID v4 made once and kept in the app's preferences (as the web's T5.6 one),
+whose first eight hex digits are the events' `installation`; a device name in the preferences,
+`Build.MODEL` by default (the label the host will know the phone by in N2b); the events' `device` is
+`{label, platform: "Android", installed: true, installation, model}`, `model` from
+`Build.MANUFACTURER` and `Build.MODEL` cut to 100 characters, and `app` is `BuildConfig`'s version
+and commit. (4) **The events.** Documents of `users/{uid}/events` as `docs/DATA-MODEL.md` §10 and
+the rules have them, built by one class that holds every bound (schema 1, the id as 13 digits, a
+dash and 8 hex digits, `kind` dotted lowercase of at most 64 characters, `data` of at most 32 facts,
+texts cut to 500 characters, numbers, booleans, null, one level of nesting, what looks like a MAC
+address or an email scrubbed), written in batches (5 s after the first, at 20, and when the app goes
+to the background) through the Firestore SDK, whose offline persistence (on by default on Android)
+carries a batch written offline; signed out, the events wait in memory (the last 500) for a sign-in
+during the process's life; a cap of 5,000 a device writes in a local day, past which only the
+`error.*` kinds go; a write the server refuses is logged once and dropped. The kinds, each added to
+`docs/DIAGNOSTICS.md`'s catalogue with its facts: `app.start` (`previousVersion`, `previousCommit`,
+`updated`, `firstStart`, `sdk`: the API level, `modes`: the HAL's list as one text, `realtimeTimestamps`),
+`account.signin` (`outcome` `ok`, `resumed`, `failed`; `code`), `account.signout`, `camera.on`
+(`mode`, `width`, `height`, `fps`, `encoder`, `batch`), `camera.off` (`why`), `recording.started`
+(`camera: "phone-rear"`, `segment: "soak"`, `codec`, `bitrate`, `width`, `height`, `fps`, `folder`),
+`recording.minute` (once a minute of a recording, from the CSV's rows of that minute: `minute`,
+`fps`, `dropped`, `droppedShare`, `queueMax`, `latencyP50Ms`, `latencyP95Ms`, `thermal`,
+`batteryPercent`, `batteryCelsius`, `light`, `exposureMs`, `iso`, `focusDioptres`, `readBackMs`,
+`segments`, `lock`), `recording.stopped` (`why`, `seconds`, `frames`, `dropped`, `verdict`,
+`checks` as one text, `files`, `bytes`, `folder`), `recording.lock` (`stage`), `diagnostics.sent`
+(`folder`, `files`, `bytes`, `ms`, `tries`), `diagnostics.failed` (`folder`, `reason`, `files`,
+`tries`) and `error.app` (`where`: `camera`, `encoder`, `recorder`, `signin`, `diagnostics`;
+`message`; what today goes to `Trace` as an error). (5) **The files.** A callable
+`signDiagnosticUpload` beside `signUpload` (`functions/src/diagnostics.ts`, exported from
+`index.ts`): `{folder, files: [{name, bytes, contentType}]}` → `[{name, url, headers, expiresAt}]`,
+the folder `<installation>/<recording>` (8 hex digits, a slash, the recording folder's name as the
+phone makes it, `soak-<yyyyMMdd-HHmmss>`, or `app-<start>` for a log sent without a recording), the
+names without a path and of the kinds `.csv`, `.txt`, `.json`, `.log` (`text/csv`, `text/plain`,
+`application/json`), at most 32 MB each and 64 a call, the object key
+`users/{uid}/diagnostics/{folder}/{name}`, the bytes and the files counted in the account's day
+quota in the same transaction `signUpload` uses (`reserve`; one cap governs the account), the
+signature 15 minutes, every refusal an `HttpsError` saying what is wrong; no confirm step: the
+bucket's listing is the truth, and the phone's `diagnostics.sent` says what it sent. `functions/
+.env` gains nothing; `deploy.test.ts` knows the new export; `firebase.yml` deploys it on merge. On
+the phone: `Trace` writes its lines to a file beside logcat too (`log-<start>.txt` in the app's
+files, one per process start, at most 5 MB, the oldest file deleted past 20); when a recording stops
+and its report is written, the recording's folder is queued: its report, its CSV, every frames file,
+and a copy of the process's log so far (never an MP4: the MP4s stay on the phone for `adb pull` and
+for N2b's cuts); a `pending.json` in the folder names what is still to send; the sender asks the
+function, PUTs each file with `HttpURLConnection` and the headers returned, three tries with a
+backoff, goes on at the next start and when the network returns, and never blocks the capture (its
+own worker at the lowest priority, idle while a recording runs, so that the encoder's throughput is
+never shared with an upload);
+"Send diagnostics" on the screen sends the process's log now, as `app-<start>`. (6) **Reading.**
+`functions/scripts/report.mts` takes the native device as it takes a phone (`platform` `Android`,
+`installed` true, told apart by `installation`) and lists the new kinds under it with their counts
+and the last `recording.stopped` verdicts; `docs/DIAGNOSTICS.md` gains "The native app's evidence":
+the kinds, and how the coordinator reads the files (`gcloud storage ls -r
+gs://cubetrace-data/users/<uid>/diagnostics/`, `gcloud storage cp`) beside the round report. (7)
+**Tests.** JVM: the event builder (the bounds, the scrubbing, the id, a batch's shape), the device
+facts, the pending queue over a fake signer and a fake transport (a send, a refusal, a retry with
+its backoff, a resume at start, the cap), the log file's rotation; `functions`: vitest for
+`signDiagnosticUpload` (the argument parsing and its refusals, the key, the quota's reservation and
+its refusal, the limits), `deploy.test.ts`; `npm run test:rules` still green (the rules do not
+change). The CI builds the APK with the project's key. (8) **Docs.** `android/README.md`
+(Install: over the previous build from now on, one uninstall at this update since the key changed;
+Sign in; What leaves the phone, and what never does; the shared key), `docs/DATA-MODEL.md` §10 (the
+native device in the events; the diagnostics objects' prefix, which no record names),
+`docs/DIAGNOSTICS.md`, `functions/README.md` (the function, its limits), `docs/USER-ACTIONS.md` (the
+Firebase Android app and its fingerprints, registered by the coordinator on 2026-12-31; how a new
+key's fingerprints are added), `docs/CHANGELOG.md` (Unreleased). (9) **Nothing else.** No pairing,
+no data channel, no protocol (N2b); no upload of MP4s; no change to the web app; the quota's limits
+as they are.
+
+Acceptance: with the two secrets in the repository (the owner's, `docs/USER-ACTIONS.md`), the owner
+installs the APK from CI on the g60 (an uninstall first, this once), signs in
+with the account of the host, records a minute and leaves the phone online: within a few minutes the
+round report lists the phone's events (`app.start`, `account.signin`, `camera.on`,
+`recording.started`, `recording.minute`, `recording.stopped`, `diagnostics.sent`) and the bucket
+holds the recording's report, CSV, frames file and log under `users/<uid>/diagnostics/`, without
+the owner pulling anything; a second APK installs over the first without an uninstall; CI green and
+`firebase.yml` deployed the function.
+
+### N2b — `android`: a camera of the rig
+
+The companion's subset, over the capture of N1 and the account of N2a. Contract: (1) **Pairing.** The
+host's QR (scanned with the camera; ML Kit's barcode scanner or ZXing, the choice said) or the typed
+code (`docs/RTC.md` §5: `parsePairingInput`, `normalizeToken`), the token checked and the peer documents
+written as `docs/RTC.md` §5 and `docs/DATA-MODEL.md` §10 have them, with the account N2a signed in; the
+app leaves as the web companion does. `hello.device.platform` is a value the web companion never sends
+(its is the browser's platform name): `android-native`, by which the host tells the two apart.
 (2) **The channel.** WebRTC's data channel from a maintained prebuilt libwebrtc
 (`io.github.webrtc-sdk:android` or `io.getstream:stream-webrtc-android`, the one chosen named with
 its version and why), the signaling as `webrtc.ts` does it; the messages of `docs/RTC.md` §1 as a

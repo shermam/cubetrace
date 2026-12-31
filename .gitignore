@@ -58,3 +58,5 @@ apps/web/public/demo/
 # System files
 .DS_Store
 Thumbs.db
+android/keystore/
+android/app/google-services.json
