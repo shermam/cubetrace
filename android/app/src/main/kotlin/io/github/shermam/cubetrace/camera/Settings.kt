@@ -21,7 +21,7 @@ class Settings(context: Context) {
         store.edit().putBoolean(HEVC, choice.hevc).putInt(mbps(mode), choice.mbps).apply()
     }
 
-    /** A UUID made once per installation; only its first eight digits ever leave the phone. */
+    /** A UUID made once per installation; whole, it goes to the host alone (`hello`), to be known by; the events have its first eight digits. */
     val installationId: String by lazy {
         store.getString(INSTALLATION, null)
             ?: UUID.randomUUID().toString().also { store.edit().putString(INSTALLATION, it).apply() }

@@ -21,6 +21,9 @@ import io.github.shermam.cubetrace.camera.core.Registration
 import io.github.shermam.cubetrace.camera.core.SoakReport
 import io.github.shermam.cubetrace.camera.core.SoakRow
 import io.github.shermam.cubetrace.camera.core.StreamWatch
+import io.github.shermam.cubetrace.camera.core.previewTimeNs
+import io.github.shermam.cubetrace.camera.core.rig.MeasuredPicture
+import io.github.shermam.cubetrace.camera.core.rig.SampleRing
 import io.github.shermam.cubetrace.camera.core.thermalName
 import java.io.File
 import java.text.SimpleDateFormat
@@ -38,7 +41,17 @@ class CaptureEngine(
     val mode: CaptureMode,
     val choice: EncoderChoice,
     private val listener: Listener,
+    private val tap: Tap,
 ) {
+    /** What the rig takes of the capture as it comes, on the capture's own threads. */
+    interface Tap {
+        /** A picture of the preview was measured; only while recording. */
+        fun onPicture(picture: MeasuredPicture)
+
+        /** A measured capture result: the sensor's time of its frame and when it reached the app, ns. */
+        fun onResult(timestampNs: Long, arrivalNs: Long)
+    }
+
     interface Listener {
         fun onStreaming(encoder: String)
 
@@ -84,6 +97,9 @@ class CaptureEngine(
     @Volatile private var watch: StreamWatch? = null
     private var lost = 0
 
+    /** Measured as the camera opens: the phone does not sleep while it is open. */
+    private val sleptNs = PhoneClock.sleptNs()
+
     private val gl: GlPipeline
     private val encoder: VideoEncoder
     private val session: CameraSession
@@ -127,10 +143,10 @@ class CaptureEngine(
     }
 
     /**
-     * Starts a recording, with [deviceRotation], how far the phone is turned clockwise from upright.
-     * Gives its folder, or null when it cannot.
+     * Starts a recording, with [deviceRotation], how far the phone is turned clockwise from upright; into
+     * [ring] instead of video files when it is given. Gives its folder, or null when it cannot.
      */
-    fun record(deviceRotation: Int): File? {
+    fun record(deviceRotation: Int, ring: SampleRing<RingFormat>? = null): File? {
         if (!streaming || closing || recorder != null) return null
         val start = stamp()
         val folder = File(root(context), "soak-$start")
@@ -145,8 +161,9 @@ class CaptureEngine(
                     BUILD,
                     camera.realtimeTimestamps,
                     rotation,
-                    header(start, rotation),
+                    header(start, rotation, ring != null),
                     ::phoneState,
+                    ring,
                     RecorderEvents(folder),
                 )
         } catch (e: Exception) {
@@ -157,6 +174,15 @@ class CaptureEngine(
         encoder.requestKeyframe()
         Trace.i("${mode.label}: recording into $folder")
         return folder
+    }
+
+    /** The phone was turned to [deviceRotation]: the frames of the rig's recording are of that from now on. */
+    fun turn(deviceRotation: Int) {
+        val rotation = (camera.sensorOrientation + deviceRotation) % 360
+        val recorder = recorder ?: return
+        if (recorder.rotation == rotation) return
+        recorder.rotation = rotation
+        recorder.note("the phone was turned: MP4 rotation $rotation degrees from the next keyframe on")
     }
 
     /** Stops the recording; `onFinished` follows when its files are closed. */
@@ -179,8 +205,8 @@ class CaptureEngine(
         session.close()
     }
 
-    private fun header(start: String, rotation: Int): List<String> =
-        listOf(
+    private fun header(start: String, rotation: Int, forRig: Boolean): List<String> =
+        listOfNotNull(
             "cubetrace camera ${BUILD.version} (${BUILD.commit}), recording $start",
             "phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
             "camera \"${camera.id}\", ${mode.label}, fps range [${mode.range.lower}, ${mode.range.upper}]" +
@@ -193,6 +219,7 @@ class CaptureEngine(
             },
             "focus, exposure and white balance: ${lockStage.name.lowercase()}",
             "MP4 rotation: $rotation degrees",
+            "as a camera of the rig: no video here, the host has its clips".takeIf { forRig },
             "battery ${batteryPercent()} %, thermal status ${thermalName(thermal)}",
         )
 
@@ -216,8 +243,22 @@ class CaptureEngine(
         return SoakRecorder.PhoneState(thermal, headroom, batteryPercent(), celsius)
     }
 
-    private fun onPicture(metrics: PictureMetrics, costMs: Double) {
+    /** The next frame of the preview, small; [done] on the preview's thread, with null when none comes. */
+    fun picture(done: (GlPipeline.Picture?) -> Unit) = gl.picture(done)
+
+    private fun onPicture(metrics: PictureMetrics, times: GlPipeline.FrameTimes, costMs: Double) {
         recorder?.onPicture(metrics, costMs)
+        val timestampNs = previewTimeNs(times.timestampNs, times.takenNs, sleptNs)
+        tap.onPicture(
+            MeasuredPicture(
+                timestampNs,
+                times.takenNs,
+                metrics.motionMean,
+                metrics.motionChanged,
+                metrics.sharpness,
+                costMs,
+            ),
+        )
     }
 
     private fun onPreviewFrame() {
@@ -274,7 +315,9 @@ class CaptureEngine(
         }
 
         override fun onResult(timestampNs: Long, arrivalNs: Long, frames: Int, readings: Readings3A) {
-            recorder?.onResult(timestampNs, arrivalNs, frames, readings)
+            val recorder = recorder ?: return
+            recorder.onResult(timestampNs, arrivalNs, frames, readings)
+            tap.onResult(timestampNs, arrivalNs)
         }
 
         override fun onLock(stage: LockControl.Stage) {

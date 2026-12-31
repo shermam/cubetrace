@@ -1,6 +1,6 @@
 name: Android
 
-# The native camera (android/, docs/PLAN.md N1, N2a): its JVM tests and the debug APK, an artifact of the
+# The native camera (android/, docs/PLAN.md N1, N2a, N2b): its JVM tests and the debug APK, an artifact of the
 # run. The project's signing key and its Firebase config are repository secrets (docs/USER-ACTIONS.md):
 # with them a build installs over the one before and has an account; a run without them (a fork's) builds
 # too, signed with the runner's own debug key, a new one each run, and without an account.
@@ -8,6 +8,8 @@ on:
   push:
     paths:
       - 'android/**'
+      # The protocol's examples, which its tests read (docs/PLAN.md N2b).
+      - 'packages/rtc/fixtures/**'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 

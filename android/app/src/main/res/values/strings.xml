@@ -18,4 +18,24 @@
     <string name="sign_in">Sign in</string>
     <string name="sign_out">Sign out</string>
     <string name="send_diagnostics">Send diagnostics</string>
+    <string name="pair">Pair</string>
+    <string name="leave">Leave</string>
+    <string name="scan">Scan the QR code</string>
+    <string name="pair_title">Pair with a host</string>
+    <string name="pair_message">On the host: Camera settings, Cameras, Add camera. Type the 8 characters under its QR code, or scan it.</string>
+    <string name="code_hint">7R2K Q9WX</string>
+    <string name="not_a_code">That is not a code: type the 8 characters under the host\'s QR code, or scan it.</string>
+    <string name="scan_failed">The scanner failed (%1$s): type the code instead.</string>
+    <string name="not_paired">Not paired with a host</string>
+    <string name="checking_code">Checking the code…</string>
+    <string name="joining">Joining the host…</string>
+    <string name="reconnecting">The connection was lost: calling the host again…</string>
+    <string name="left">You left the session</string>
+    <string name="camera_of">A camera of %1$s</string>
+    <string name="label_here">you are %1$s here</string>
+    <string name="clock_waiting">clock: not measured yet</string>
+    <string name="clock_syncing">clock syncing…, round trip %1$s ms, offset %2$s ms</string>
+    <string name="clock_synced">clock synced, round trip %1$s ms, offset %2$s ms</string>
+    <string name="clips_waiting">clips waiting for the host: %1$d</string>
+    <string name="in_rig">In the rig</string>
 </resources>

@@ -13,7 +13,7 @@ picture's size with its status line with T5.1 (§10), and the phone's camera con
 host, with the watchdog of the camera's modes, with T5.2 (§11); the phone's capture latency and its
 solve clips' motion, for the host to see the phone's lag drift, with T5.3 (§9, §10); each phone's
 installation id and model in `hello`, which tell two phones of one name apart, and its label told
-to it, with T5.6 (§1, §6, §8).
+to it, with T5.6 (§1, §6, §8); and the native camera, the other phone's side of all of it, with N2b (§12).
 `docs/ARCHITECTURE.md` ("Remote cameras") places it in the app.
 
 **Stream for control, record locally for data.** One `RTCPeerConnection` between the two devices,
@@ -794,3 +794,61 @@ controls {drift: []} ─▶  (once a reading agrees)          the words go
    phone's own, or the host's for its own camera), with what became of it and how what it was held
    to was taken (`baseline`: `reading` or `applied`, T5.2a; an event per outcome and baseline);
    `settings.changed` names `keepCameraModes`.
+
+## 12. The native camera (N2b)
+
+The native Android app (`android/`) is a camera of the rig over this protocol, version 1 as it is, for the
+120 frames a second that a browser never gives on the Moto g60. It is written in Kotlin against the same
+contract, and held to this package by examples both test suites read: `packages/rtc/fixtures/`
+(`messages.json`: every message with its frame, the frames of other builds a reader takes, those it refuses;
+`transfer.json`: the transfer's numbers, the chunk headers, the CRC-32 values; `pairing.json`: what a typed or
+scanned code is read as, and its hash). `npm run fixtures` writes them from the package's own examples
+(`protocol-examples.ts`, `fixtures.test.ts`); without it, a change of the protocol fails the TypeScript tests,
+and with it the Kotlin ones until they follow.
+
+What it is to the host, and where it differs from the web companion:
+
+- **Who it is.** `hello.device.platform` is `android-native`; the web companion's is the browser's
+  (`Android`). The installation id is the app's own, so the same phone paired from Chrome is another device.
+  Its camera's `settings.frameRate` is the rate it records at (120), and it has no microphone.
+- **The pairing** is §5's, from the phone's side: the QR code's URL, or the eight characters typed.
+- **The connection** has the data channel alone (libwebrtc prebuilt, `io.github.webrtc-sdk:android`): no video
+  section in its offer, so the host shows no live video of it but its **thumbnails**, every 2 s while `preview` is
+  on (nothing otherwise), read back from the camera's preview with the longer side at 320 px. A reading that
+  costs the preview's thread over 8 ms makes the next one wait 6 s.
+- **The clock** is `SystemClock.elapsedRealtimeNanos()`: milliseconds since the phone's boot, not since 1970,
+  so the host's offset is about −1.8 × 10¹² ms. A ping is answered on the thread it comes on. The signaling's
+  `createdMs` and the pairing's expiry are on the wall clock.
+- **`state`**: `framing` null (it has no rectangle), `thermal` from Android's thermal status (`ok` under
+  `moderate`), `pressure` null, `latencyMs` from the sensor's time of a frame to its capture result in the app.
+  `sharpness` is measured on a picture of 64 × 36, so it is **not on the scale** of the web's, and the host's
+  threshold (good, soft) says nothing of it.
+- **The cuts** (§9) come out of the last three minutes of the encoder's output, kept as files of 10 s: the
+  frames are copied, never encoded again, from the keyframe at or before the window's start (there is one a
+  second), as the web's capture cuts them. A window that begins before the recording, or before those
+  minutes, gives a clip with `truncatedStart`; one with nothing recorded in it, `cut-failed`. The frames get
+  their times up to a second after they were taken, and the cut waits for them. The clips are staged, offered
+  again and deleted as the web's. A clip has no sound, and at 12 Mbps it is about
+  three times a web clip of the same length.
+- **Which way is up**: the frames are always 1920 × 1080 as the sensor gives them, and a clip's MP4 carries the
+  rotation that turns them upright. The recording lasts as long as the pairing, so when the phone is turned (paired
+  in the hand, then mounted) and stays so for 1.5 s, the frames from the next keyframe on are a take of their own
+  with the new rotation, and the thumbnails turn too. A clip never spans two takes: a window across the turn gives
+  the longer part of it. The frames file does not say the rotation; the MP4 does.
+- **Frame times and the sync check** (§10). A web clip's first frame is at its timestamp plus the median
+  arrival; this app's is at the sensor's own timestamp, which is on the phone's clock already, so before the
+  picture was delivered anywhere. The check's `sync-motion` is on the same footing: `arrivalMs` is the
+  frame's sensor time, not when the preview had it, so that the lag measured is the lag of the clips' times.
+  It is therefore **smaller than the web companion's on the same phone**, by the camera's delivery. (On a phone whose
+  sensor times are not on the phone's clock, both go through the arrivals, as the web's.) The motion comes from
+  the preview, which a high-speed session gives 30 frames a second, on the whole frame at 64 × 36 (`sync-meter`:
+  `path` `draw`); a solve's `motion` in `cut-done` is of the same pictures.
+- **`controls`** (§11): a high-speed session keeps its exposure, focus and white balance automatic. The app
+  lists `continuous` for each and, for the focus, `manual` too, which is its Lock: it holds the three together
+  where they are (the other two then read `none`). `continuous`, or Reset to auto, undoes it. The answer comes
+  at once and the lock takes some seconds; if the camera does not hold its focus, a `drift` says so. Anything
+  else is answered `controls-failed`.
+- **Its recording** begins with the pairing and ends with it, by itself: the phone's Record is the soak's. The
+  camera closes when the app leaves the screen (`state.recording` false, `hello.camera` null) and records again
+  when it is back, each change told by a new `hello` with the `controls` after it; the connection lasts as long as
+  Android leaves the process running.
