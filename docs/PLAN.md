@@ -18,7 +18,7 @@ Status legend: ⬜ not started · 🟦 in progress (branch named) · 🟨 in rev
 | 3. Cloud | Firebase auth, session index, upload queue with signed URLs (R2 or GCS by configuration), budget alert, QA view across devices. | ✅ 0.3.0 (2026-10-02: T3.0–T3.6 merged and deployed; the tag from the GitHub UI on 2896591 or later). Follow-ups T3.6–T3.9 merged the same day (the installed app's sign-in, the cube's whole record, the 3D cube in the clip viewer, the diagnostics events), for 0.4.0 |
 | 4. Remote cameras | WebRTC pairing by QR, clock sync, remote cuts, clip transfer over the data channel. | ✅ 0.4.0 (2026-10-04: T4.0–T4.4, T4.2a and T4.2b merged and deployed; the tag from the GitHub UI on 16ad587). Open: #61 closes when a pairing stays converged for 20 minutes; the measured cells of `docs/DEVICES.md` |
 | 5. The rig's eyes and hands | The phone's picture at full size with its health, remote camera controls from the laptop, the host's capture latency measured per attempt, every phone's clips, the laptop's cameras more than one. | ✅ 0.5.0 (2026-10-15: T5.1–T5.3 on 10-09 and 10-15, T5.2a, T5.6 and T5.5 added from the first week's events and the owner's asks, T5.4; merged and deployed; the tag from the GitHub UI on c6e153b pending, v0.4.0's on 16ad587 too). Open: issue #67 until the "After T5" round; the cells of `docs/DEVICES.md` |
-| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | ✅ done 2026-12-31 (T6.1 #76, N1 #77, N2a #78, N2b #79, N3 #80, N4 #81); the `v0.6.0` tag after the owner's daylight round ("After N3", "After N4"); T6.2 (the sound in step) in progress |
+| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | ✅ done 2026-12-31 (T6.1 #76, N1 #77, N2a #78, N2b #79, N3 #80, N4 #81, T6.2 #82); the `v0.6.0` tag after the owner's daylight round ("After N3", "After N4", "After T6.2") |
 | 7. Community | consent flow, quotas, delete-my-data, community mode. | ⬜ |
 
 ## Phase 1 task board
@@ -3222,7 +3222,7 @@ USB webcam gives the laptop 60 since T5.5). A second g60 is on the owner's desk 
 | N2b | `android`: a camera of the rig: pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N2a | ✅ 2026-12-31 (#79) |
 | N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2b | ✅ 2026-12-31 (#80) |
 | N4 | `android` + `rtc` + `web`: the capture mode (1080p120, 720p240, 60) switchable while paired, on the phone and from the host's panel as the other controls; the phone's temperature in `state` and on the host; the clips' lag when the check found no peak; the two-phone session's stalls read | N3 | ✅ #81 |
-| T6.2 | `capture` + `core` + `web`: the sound in step: the laptop clips' audio placed 0.9 s early in the day session (26 ms at night) found and fixed at the capture; the audio's own lag measured per clip from the cube's clicks (`audioLagMs`); the viewer plays the sound on the world's clock as it shows the pictures | T6.1, N4 | ⬜ |
+| T6.2 | `capture` + `core` + `web`: the sound in step: the laptop clips' audio placed 0.9 s early in the day session (26 ms at night) found and fixed at the capture; the audio's own lag measured per clip from the cube's clicks (`audioLagMs`); the viewer plays the sound on the world's clock as it shows the pictures | T6.1, N4 | ✅ #82 |
 
 Waves: T6.1 first (one agent); N0 by the owner meanwhile; N1 → N2a → N2b → N3, one agent at a time.
 
@@ -3880,6 +3880,58 @@ tool later, if the sound is ever used).
 Acceptance: on a new session with both host cameras started together, the laptop clips' audio sits
 within ±60 ms of the cube's time by the measurement (the night session's 26 ms is the mark), and the
 owner hears the clicks on the turns in the grid.
+
+**Outcome (2026-12-31, #82).** As contracted, with these findings and choices. (1) The cause: Chrome's
+audio encoders stamp their chunks by counting samples from the first input, whatever the timestamps
+of the inputs after it (Chromium 158, Opus: ten inputs after a gap of 0.9 s are stamped as if they
+followed the ten before). The capture worker read the first `AudioData`, then awaited
+`AudioEncoder.isConfigSupported`, during which the microphone's `MediaStreamTrackProcessor` stream
+kept only its last half second; the audio lost there moved every chunk after it early by as much, for
+the whole recording, and the ring buffer's rebase could not see it, since each early-stamped chunk
+matched an early-arrived input (the offsets agreed to 0.1 ms). The night's 26 ms is the same path
+with a quick answer; that the answer took over a second on the MacBook with both cameras starting
+together is inferred, not recorded. Reproduced three ways: a probe of Chromium's encoder; a new e2e
+with `isConfigSupported` slowed by 1.6 s (the sound ended 687 ms before the picture; 18 to 41 ms after
+the fix); a unit test through `CaptureWorker`, the ring and `cut` with 900 ms lost at the start (899
+ms off before, within a chunk after). The fix, `audio-timeline.ts`: each chunk is placed by the input
+its samples came from, the encoder's count corrected when over 20 ms off (a gap, or the drift of the
+microphone's sample clock, in steps of 20 ms); chunks without a duration keep the encoder's stamps;
+`RingBuffer` unchanged, the rebase not double-correcting. (2) `audioLagMs`/`audioLagZ` per clip
+(`docs/DATA-MODEL.md` §7), measured on the clip worker after the clip is written: the sound decoded
+once at its own rate to mono, band-passed 2 to 10 kHz (fourth-order Butterworth), onsets at 1 ms,
+the loudest 2% held to a ceiling, the mean at the segment's moves (`movesHostMs`, the attempt's fit,
+now in the clip's request) over lags of −2.5 to +0.5 s, smoothed over 15 ms; a peak is kept from z = 5
+(the three real clips' moves shuffled 2,000 times reach 4.5 to 5.1 at the 99th percentile; the true
+peaks 5.6 to 7.4); null without sound, under 10 moves, without a peak, or with a gap over 40 ms
+between two chunks (`audioGapMs` in `clip.saved`: the decoders count samples as the encoders do, so
+a gap inside a clip is heard collapsed and no single lag holds); a decoder that does not answer in 5 s
+is closed and not asked again in the run (`audioLagTimedOut` once). The three real clips: −896, −895
+and +25 ms (the coordinator's script −896, −911, +26), the same in Node over ffmpeg's decode and
+through Chromium's decoder. Cost 120 to 270 ms for a clip of 13 to 20 s on the container's four
+CPUs (`audioLagCostMs` in `clip.saved`; the MacBook's to be read). Simulated (70% of the moves
+clicking, ±15 ms, white noise): no lag in 37 to 49 of 60 clips with 10 moves, 26 to 40 with 20, 19
+to 27 with 30, 2 to 6 with 60, and 9 false peaks in 2,160: **many scramble clips will have null, which
+says nothing of the sound; read a session's lag from its solves.** (3) The viewer (`clip-sound.ts`):
+the chosen tile's element goes through `MediaElementAudioSourceNode` → `DelayNode` → destination, the
+delay `max(0, syncResidualMs − audioLagMs)` (a late sound counted up to 100 ms; the camera's lag alone
+when unmeasured), divided by the speed and less `outputLatency` (read at Play and again 1 s after
+the context runs, since it reads 0 at first); the line lives only while the grid plays (made at Play,
+sized to the delay plus 0.1 s, dropped at a pause; a jump, a speed change or a change of the tile
+heard drops it too and one new line is made after 150 ms without changes, so a drag of the bar makes
+one, not one an event: a replaced 12 s delay every 16 ms had taken the renderer from 109 MB to 1.4 GB in
+10 s, with a tick one delay after every pause and the buffered sound playing on after Sound → none);
+every source also feeds a silent gain, since in Chromium a video whose source node leads nowhere stops
+advancing; a lead over 2 s is said on the tile instead of played; without Web Audio the element plays
+as before. Measured in Chromium with the real `ClipSound`: 8 of 8 pauses silent after, "none" silent
+with the video playing on, a 30-event drag silent with the sound back 1.05 s later. (4) Review: the
+independent reviewer's eight findings and the coordinator's one, all applied before the merge (the
+delay line's memory, the sound after a change of tile, the tick after a pause, the exact delay, the
+`outputLatency` read too early, the gaps the decoder does not see, the search to −2.5 s, the stuck
+decoder, the chunk without a duration). (5) What stays: the clips already recorded keep the sound
+they have (no `audioLagMs`, so the day session still sounds early in the grid); the acceptance waits
+for the owner's "After T6.2" session (both host cameras started together, one check, five solves,
+three of them heard at 1× and 0.25×; the coordinator reads `audioLagMs` of the solve clips, ±60 ms
+the mark).
 
 ## Phase 7
 
