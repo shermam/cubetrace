@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
 /** What the frames of a recording in the ring share: all that a clip of them needs. */
-class RingFormat(val media: MediaFormat, val rotation: Int, val mode: CaptureMode, val phoneClock: Boolean)
+data class RingFormat(val media: MediaFormat, val rotation: Int, val mode: CaptureMode, val phoneClock: Boolean)
 
 /**
  * One recording: its MP4 files of a minute each, a frames file beside each, the CSV of the meter's
@@ -46,8 +46,11 @@ class SoakRecorder(
     private val app: AppBuild,
     /** The sensor's timestamps count on the phone's clock. */
     private val phoneClock: Boolean,
-    /** Degrees clockwise to turn the picture upright (the MP4's rotation). */
-    private val rotation: Int,
+    /**
+     * Degrees clockwise to turn the picture upright (the MP4's rotation). Set anew while a rig's recording runs,
+     * it holds from the next keyframe on.
+     */
+    @Volatile var rotation: Int,
     header: List<String>,
     /** The phone's heat and battery, asked once a row with the row's second. */
     private val phoneState: (Int) -> PhoneState,

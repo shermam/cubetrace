@@ -126,6 +126,20 @@ class RigPartsTest {
         assertEquals(5, events[1].second["frames"])
     }
 
+    @Test
+    fun aPictureAskedForBeforeAStopStartsNoSecondSeries() {
+        val asked = ArrayList<(Grabbed?) -> Unit>()
+        val preview = RigPreview(scheduler, { asked += it }, { _, _ -> })
+        preview.attach(channel)
+        preview.onMessage(host("preview", "on" to true))
+        preview.onMessage(host("preview", "on" to false))
+        preview.onMessage(host("preview", "on" to true))
+        asked.toList().forEach { it(Grabbed(180, 320, byteArrayOf(1), 1.0)) }
+        assertEquals(1, channel.sent.filterIsInstance<Thumbnail>().size)
+        scheduler.advance(2_000)
+        assertEquals("one more, not two", 3, asked.size)
+    }
+
     private var cameraOn = true
     private val locks = ArrayList<Boolean>()
     private val controls = RigControls(scheduler, { cameraOn }, { locks += it })
@@ -150,6 +164,17 @@ class RigPartsTest {
         controls.onMessage(host("set-controls", "reset" to true))
         assertEquals("nothing was locked", listOf(true), locks)
         assertEquals("answered all the same", 4, channel.of("controls").size)
+    }
+
+    @Test
+    fun aCameraThatComesBackSaysItsControlsAgainThoughTheyAreTheSame() {
+        controls.attach(channel)
+        cameraOn = false
+        controls.onCamera()
+        assertEquals("no camera, no controls", 1, channel.of("controls").size)
+        cameraOn = true
+        controls.onCamera()
+        assertEquals(2, channel.of("controls").size)
     }
 
     @Test

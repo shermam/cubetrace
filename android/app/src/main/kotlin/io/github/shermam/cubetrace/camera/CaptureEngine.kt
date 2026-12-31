@@ -176,6 +176,15 @@ class CaptureEngine(
         return folder
     }
 
+    /** The phone was turned to [deviceRotation]: the frames of the rig's recording are of that from now on. */
+    fun turn(deviceRotation: Int) {
+        val rotation = (camera.sensorOrientation + deviceRotation) % 360
+        val recorder = recorder ?: return
+        if (recorder.rotation == rotation) return
+        recorder.rotation = rotation
+        recorder.note("the phone was turned: MP4 rotation $rotation degrees from the next keyframe on")
+    }
+
     /** Stops the recording; `onFinished` follows when its files are closed. */
     fun stopRecording() {
         gl.measuring = false

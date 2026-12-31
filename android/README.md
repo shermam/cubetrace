@@ -88,6 +88,9 @@ the log alone, which are sent once the pairing is over.
 **The clips wait on the phone** in `files/camera-clips` until the host says that it has them, or does not want them:
 through a lost connection, and through the app's end. They go when the phone joins another session, or after a day.
 
+The phone may be paired in the hand and mounted after: once it has stayed turned for a second and a half, the clips
+and the pictures turn with it. Mount it before the first solve, since a clip across the turn keeps only its longer part.
+
 If the connection is lost, the phone calls again by itself for five minutes, without a new code. If the camera fails, it is
 opened again after 10 s. Keep the app on the screen: elsewhere its camera is closed, and the host is told that it does
 not record. **Leave** ends the pairing. The mode can be changed only while nothing records, so before Pair.

@@ -155,6 +155,9 @@ class RigPreview(
     private var next: Cancel? = null
     private var on = false
 
+    /** Which start this is: a picture asked for before a stop is not the next start's. */
+    private var start = 0
+
     /** The pictures sent since it was last on. */
     private var startedMs = 0.0
     private var sent = 0
@@ -178,6 +181,7 @@ class RigPreview(
 
     private fun start() {
         on = true
+        start += 1
         startedMs = scheduler.nowMs()
         sent = 0
         bytes = 0
@@ -189,8 +193,9 @@ class RigPreview(
     private fun take() {
         val asked = channel ?: return
         val askedMs = scheduler.nowMs()
+        val number = start
         grab { grabbed ->
-            if (!on || channel !== asked) return@grab
+            if (!on || number != start) return@grab
             if (grabbed != null && asked.send(Thumbnail(askedMs, grabbed.width, grabbed.height, grabbed.jpeg))) {
                 if (sent == 0) onEvent("preview.started", started(grabbed))
                 size = grabbed.width to grabbed.height
@@ -280,11 +285,14 @@ class RigControls(
         report(always = false)
     }
 
-    /** The camera went on or off, or is another: the lock is gone with it. */
+    /**
+     * The camera went on or off, or is another: the lock is gone with it, and the host, which was sent a hello
+     * for it, wants its controls whether they changed or not.
+     */
     fun onCamera() {
         stage = LockControl.Stage.UNLOCKED
         wanted = false
-        report(always = false)
+        report(always = true)
     }
 
     private fun set(message: Control) {

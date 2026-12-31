@@ -127,12 +127,13 @@ class RigSession(
         var timeout: Cancel? = null
         var opened = false
         var greeted = false
+        private var said: Control? = null
 
         override fun onOpen() {
             if (call !== this) return
             opened = true
             timeout?.cancel()
-            send(phone.hello())
+            describe()
             timeout = scheduler.later(HELLO_TIMEOUT_MS) { failed("hello", "the host sent no hello") }
         }
 
@@ -146,6 +147,12 @@ class RigSession(
         override fun onEnded(reason: String) {
             if (call !== this) return
             if (greeted) disconnected(reason) else failed(if (opened) "hello" else "connect", reason)
+        }
+
+        /** Says hello, unless it would be the last one again. */
+        fun describe() {
+            val hello = phone.hello()
+            if (hello != said && send(hello)) said = hello
         }
 
         fun send(message: Message) = connection?.channel?.send(message) == true
@@ -220,7 +227,7 @@ class RigSession(
 
     /** The camera, or the phone's name, changed: the host gets the new description. */
     fun describe() {
-        if (state == State.CONNECTED) call?.send(phone.hello())
+        if (state == State.CONNECTED) call?.describe()
     }
 
     // ---- The calls ----
@@ -272,6 +279,8 @@ class RigSession(
         host = device["label"] as String
         listener.onHost(device["label"] as String)
         show(State.CONNECTED, null)
+        // The camera may have come, or gone, since the first hello; and what the parts say follows it.
+        made.describe()
         val channel = made.connection!!.channel
         for (part in parts) part.attach(channel)
         report()

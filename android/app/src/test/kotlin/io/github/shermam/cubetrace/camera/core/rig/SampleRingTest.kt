@@ -100,6 +100,23 @@ class SampleRingTest {
     }
 
     @Test
+    fun aPhoneThatWasTurnedBeginsATakeAtTheNextKeyframe() {
+        record(0, 25)
+        // Turned in the middle of a second: the frames up to the keyframe are still the first take's.
+        record(25, 50, format = "turned")
+        val before = cut(1.0, 2.9)
+        assertEquals("a", before.format)
+        assertEquals((10..29).toList(), before.frames())
+        val after = cut(3.0, 4.5)
+        assertEquals("turned", after.format)
+        assertEquals((30..45).toList(), after.frames())
+        assertFalse(after.truncatedStart)
+        // Across the turn, the longer part of the window.
+        assertEquals("turned", cut(2.5, 4.5).format)
+        assertTrue(ring.reaches(base + 4 * S))
+    }
+
+    @Test
     fun aWindowIsReachedOnceItsFramesHaveTheirTimes() {
         assertFalse(ring.reaches(base))
         record(0, 30, timedTo = 21)

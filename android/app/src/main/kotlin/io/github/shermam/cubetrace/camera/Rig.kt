@@ -145,7 +145,13 @@ class Rig(private val context: Context, private val diagnostics: Diagnostics) {
         return true
     }
 
-    fun leave(reason: String = "the user left") = scheduler.post { session.leave(reason) }
+    /** Leaves the session; [then], on the main thread, once the host was told and the pairing's document closed. */
+    fun leave(reason: String = "the user left", then: (() -> Unit)? = null) =
+        scheduler.post {
+            session.leave(reason)
+            // The connection closes, and the document with it, at the end of the grace.
+            if (then != null) scheduler.later(RigSession.LEAVE_GRACE_MS + 50) { main.post(then) }
+        }
 
     /** The rig's part of the capture, given to every engine. */
     val tap =
@@ -184,6 +190,11 @@ class Rig(private val context: Context, private val diagnostics: Diagnostics) {
         if (!on) scheduler.post { sync.onStopped() }
     }
 
+    /** The phone was turned while it records: the thumbnails turn with the clips. */
+    fun onTurned(deviceRotation: Int) {
+        turned = deviceRotation
+    }
+
     /** The frame rate of the recording's last second. */
     fun onFps(fps: Double?) {
         this.fps = fps
@@ -193,8 +204,9 @@ class Rig(private val context: Context, private val diagnostics: Diagnostics) {
 
     private fun cameraChanged() =
         scheduler.post {
-            controls.onCamera()
+            // In this order: the host forgets the controls at a hello, and waits for them after it.
             session.describe()
+            controls.onCamera()
         }
 
     /** Nothing that goes wrong with the rig may end the app, whose recording would end with it. */

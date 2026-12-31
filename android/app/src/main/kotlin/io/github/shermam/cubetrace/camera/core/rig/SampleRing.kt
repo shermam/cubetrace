@@ -34,7 +34,7 @@ class RingSample internal constructor(
  * [F] is what the frames of a recording share (their format). The frames are appended by one thread and get
  * their times from another; the cuts are read by a third.
  */
-class SampleRing<F>(
+class SampleRing<F : Any>(
     private val folder: File,
     private val keepNs: Long = KEEP_NS,
     private val partNs: Long = PART_NS,
@@ -48,13 +48,13 @@ class SampleRing<F>(
     }
 
     /** One recording's frames: a clip never spans two, whose formats and clocks may differ. */
-    private class Take<F>(val format: F) {
+    private class Take<F : Any>(val format: F) {
         val samples = ArrayDeque<RingSample>()
         var ended = false
     }
 
     /** The frames of a window, held until [release]. */
-    class Cut<F> internal constructor(
+    class Cut<F : Any> internal constructor(
         val format: F,
         val samples: List<RingSample>,
         /** The window begins before what the ring holds: the clip begins later than asked. */
@@ -77,12 +77,20 @@ class SampleRing<F>(
         folder.listFiles()?.forEach { it.delete() }
     }
 
-    /** The next frame of the recording that goes on, or of a new one; null before a recording's first keyframe. */
+    /**
+     * The next frame of the recording that goes on, or of a new one; null before a recording's first keyframe.
+     * [format] is asked at the keyframes: where it is another than before, the frames from there on are a take
+     * of their own, as another recording's are (the phone was turned).
+     */
     fun append(data: ByteArray, ptsUs: Long, key: Boolean, outputNs: Long, format: () -> F): RingSample? {
         synchronized(lock) {
-            val going = takes.lastOrNull()?.takeUnless { it.ended }
-            if (going == null && !key) return null
-            val take = going ?: Take(format()).also { takes += it }
+            val now = if (key) format() else null
+            var going = takes.lastOrNull()?.takeUnless { it.ended }
+            if (now != null && going != null && going.format != now) {
+                going.ended = true
+                going = null
+            }
+            val take = going ?: Take(now ?: return null).also { takes += it }
             val open = part
             if (open == null || going == null || (key && (ptsUs - open.firstPtsUs) * 1000 >= partNs)) {
                 part = Part(File(folder, "ring-${(made++).toString().padStart(6, '0')}.bin"), ptsUs)

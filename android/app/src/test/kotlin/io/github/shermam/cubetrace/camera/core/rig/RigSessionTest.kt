@@ -103,6 +103,7 @@ class RigSessionTest {
     private var clock: HostClock? = null
     private var account: String? = "ada"
     private val attached = ArrayList<String>()
+    private var camera: Map<String, Any?>? = null
 
     private val clips by lazy {
         RigClips(
@@ -168,6 +169,7 @@ class RigSessionTest {
                         "role" to "camera",
                         "device" to mapOf("label" to "moto g(60)", "platform" to "android-native"),
                         "app" to mapOf("version" to "0.5.0", "commit" to "abc1234"),
+                        "camera" to camera,
                     )
 
                 override fun state(pendingClips: Int) =
@@ -249,7 +251,27 @@ class RigSessionTest {
         assertEquals(HostClock(true, -3.5, 9.6), clock)
         assertEquals(listOf("attach", "label", "clock"), attached)
         session.describe()
+        assertEquals("nothing new to say", 1, calls.single().channel.of("hello").size)
+        camera = CAMERA
+        session.describe()
         assertEquals(2, calls.single().channel.of("hello").size)
+    }
+
+    @Test
+    fun aCameraThatCameWhileTheHellosCrossedIsToldTheHost() {
+        show()
+        session.join(TOKEN)
+        scheduler.advance()
+        val channel = calls.single().channel
+        calls.single().open()
+        // The scanner's screen went, and the camera streams before the host has answered.
+        camera = CAMERA
+        session.describe()
+        assertEquals(1, channel.of("hello").size)
+        calls.single().hears(hostHello())
+        val hellos = channel.of("hello")
+        assertEquals(listOf(null, "phone-rear"), hellos.map { (it.fields["camera"] as Map<*, *>?)?.get("label") })
+        assertEquals("before anything else of it", "hello", (channel.sent[1] as Control).type)
     }
 
     @Test
@@ -512,5 +534,17 @@ class RigSessionTest {
 
     private companion object {
         const val TOKEN = "7R2KQ9WX"
+        val CAMERA =
+            mapOf(
+                "label" to "phone-rear",
+                "local" to true,
+                "facing" to "environment",
+                "deviceLabel" to "camera2 0, facing back",
+                "settings" to mapOf("frameRate" to 120),
+                "capabilities" to emptyMap<String, Any?>(),
+                "constraints" to emptyMap<String, Any?>(),
+                "crop" to null,
+                "mode" to "full",
+            )
     }
 }

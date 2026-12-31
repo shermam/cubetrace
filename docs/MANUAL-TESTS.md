@@ -1428,6 +1428,8 @@ one Wi-Fi. The web Camera page closed on that phone: only one of the two can hav
   characters typed (lower case, with a space), Pair. Within a few seconds the phone says "A camera of <laptop>:
   you are phone-rear here" and its button beside Lock says "In the rig"; the laptop lists it as recording, at about
   120 fps, with a picture every 2 s, the right way up. Write how long it took.
+- [ ] The turn: paired with the phone upright in the hand, then mounted in landscape: within a few seconds the
+  picture on the laptop is the right way up again, and so are the clips of the solves below in the viewer.
 - [ ] The clock: the phone's line goes from "clock syncing…" to "clock synced" within half a minute, with a round
   trip of some ms. (The offset is a huge number, by design: the phone counts from its boot.)
 - [ ] The focus: the cube held still where it is solved, then on the laptop the phone's Focus set to Manual: the
@@ -1443,8 +1445,8 @@ one Wi-Fi. The web Camera page closed on that phone: only one of the two can hav
   `t0HostMs` and `t0RemoteMs`; the attempt is uploaded with all its files.
 - [ ] The Wi-Fi of the phone off right after a solve, and on after 20 s: "calling the host again…", then connected
   without a new code, and the clip comes.
-- [ ] The app sent to the background and back: the laptop says not recording, then recording again; a solve
-  after it has its clips.
+- [ ] The app sent to the background and back: the laptop says not recording, then recording again, and its panel
+  of the phone's controls is back (not "this phone's build has no remote controls"); a solve after it has its clips.
 - [ ] Leave on the phone: the laptop's list loses it at once, and the phone's recording ends by itself. Then **Pair
   → Scan the QR code** with a new code (the first scan may download Google's scanner, and needs the network).
 - [ ] Twenty minutes of solves: the frames lost and the heat are in the events (`recording.minute`), so nothing to

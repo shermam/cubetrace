@@ -828,8 +828,13 @@ What it is to the host, and where it differs from the web companion:
   second), as the web's capture cuts them. A window that begins before the recording, or before those
   minutes, gives a clip with `truncatedStart`; one with nothing recorded in it, `cut-failed`. The frames get
   their times up to a second after they were taken, and the cut waits for them. The clips are staged, offered
-  again and deleted as the web's. A clip has no sound, its MP4 carries its rotation, and at 12 Mbps it is about
+  again and deleted as the web's. A clip has no sound, and at 12 Mbps it is about
   three times a web clip of the same length.
+- **Which way is up**: the frames are always 1920 × 1080 as the sensor gives them, and a clip's MP4 carries the
+  rotation that turns them upright. The recording lasts as long as the pairing, so when the phone is turned (paired
+  in the hand, then mounted) and stays so for 1.5 s, the frames from the next keyframe on are a take of their own
+  with the new rotation, and the thumbnails turn too. A clip never spans two takes: a window across the turn gives
+  the longer part of it. The frames file does not say the rotation; the MP4 does.
 - **Frame times and the sync check** (§10). A web clip's first frame is at its timestamp plus the median
   arrival; this app's is at the sensor's own timestamp, which is on the phone's clock already, so before the
   picture was delivered anywhere. The check's `sync-motion` is on the same footing: `arrivalMs` is the
@@ -845,4 +850,5 @@ What it is to the host, and where it differs from the web companion:
   else is answered `controls-failed`.
 - **Its recording** begins with the pairing and ends with it, by itself: the phone's Record is the soak's. The
   camera closes when the app leaves the screen (`state.recording` false, `hello.camera` null) and records again
-  when it is back; the connection lasts as long as Android leaves the process running.
+  when it is back, each change told by a new `hello` with the `controls` after it; the connection lasts as long as
+  Android leaves the process running.

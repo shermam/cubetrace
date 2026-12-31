@@ -87,6 +87,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     private var trouble: String? = null
     private var deviceRotation = 0
 
+    /**
+     * The rig's recording lasts as long as the pairing, and the phone is often paired in the hand and mounted
+     * after: once it has stayed turned, the clips turn with it.
+     */
+    private val turnRig =
+        Runnable {
+            if (forRig) {
+                engine?.turn(deviceRotation)
+                rig.onTurned(deviceRotation)
+            }
+        }
+
     /** What the events say of the capture: the encoder in use, null with the camera off, why it goes off. */
     private var encoder: String? = null
     private var offWhy: String? = null
@@ -116,7 +128,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
             object : OrientationEventListener(this) {
                 override fun onOrientationChanged(degrees: Int) {
                     // Lying flat it does not know: the last one holds.
-                    if (degrees != ORIENTATION_UNKNOWN) deviceRotation = (degrees + 45) / 90 % 4 * 90
+                    if (degrees == ORIENTATION_UNKNOWN) return
+                    val rotation = (degrees + 45) / 90 % 4 * 90
+                    if (rotation == deviceRotation) return
+                    deviceRotation = rotation
+                    main.removeCallbacks(turnRig)
+                    main.postDelayed(turnRig, TURN_SETTLES_MS)
                 }
             }
     }
@@ -483,7 +500,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
                 },
             )
         }
-        recordButton.isEnabled = !granted() || (ready && !broken && !(stopping && recording) && !rig.joined)
+        recordButton.isEnabled = !granted() || (ready && !broken && !(stopping && recording) && !paired())
         val stage = engine?.lockStage ?: LockControl.Stage.UNLOCKED
         lockButton.setText(
             when {
@@ -594,9 +611,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
 
     private fun toggleAccount() {
         if (diagnostics.account.uid == null) return diagnostics.signIn(this)
-        // The pairing is the account's, and the host is told before the account goes.
-        rig.leave("signed out")
-        diagnostics.signOut()
+        if (!paired()) return diagnostics.signOut()
+        // The pairing is the account's: its document is marked closed before the account goes.
+        rig.leave("signed out") { diagnostics.signOut() }
     }
 
     private fun reading(value: Reading) = "${number(value.median, 1)} / ${number(value.p95, 1)} ms"
@@ -696,6 +713,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
 
     private companion object {
         const val RIG_RETRY_MS = 10_000L
+        const val TURN_SETTLES_MS = 1_500L
         const val MATCH = FrameLayout.LayoutParams.MATCH_PARENT
         const val WRAP = FrameLayout.LayoutParams.WRAP_CONTENT
     }
