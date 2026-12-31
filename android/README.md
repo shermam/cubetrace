@@ -97,8 +97,8 @@ opened again after 10 s. Keep the app on the screen: elsewhere its camera is clo
 not record. **Leave** ends the pairing.
 
 **The mode can be changed while paired**, by its button here or by **Capture → Mode** on the host's panel of the phone.
-The recording ends, the camera opens again in the new mode and another recording begins, by itself, in about two
-seconds. Change it between attempts: a clip across the change keeps only its longer part. Lock again after it, since the
+The recording ends, the camera opens again in the new mode and another recording begins, by itself, in a second or
+two. Change it between attempts: a clip across the change keeps only its longer part. Lock again after it, since the
 camera opens in auto. If the camera does not open in the new mode, the app goes back to the one before and tells the
 host. Holding the button for the encoder's settings works only before Pair.
 
@@ -248,6 +248,29 @@ the picture and the bitrate were not higher.
 To compare encoders, record two minutes at 720p240 with each of HEVC at 12 Mbps, H.264 at 12 and HEVC at 8, the
 same light and the same solves, and compare `dropped`, `queueMax` and `sensorToOutputP95Ms`: the less time from
 sensor to output, the more room.
+
+### The frames lost while paired
+
+In the first session with two phones (2026-12-31, by daylight) one of them lost 204 frames in two minutes, its
+encoder's queue at 103 and 153 frames where 10 to 12 is usual: an encoder that gave nothing for about a second. The
+other lost 8, one burst of the camera's, in the same two minutes. What is known of it:
+
+- **Not the clips' copying and sending by themselves.** The first phone's next hour and a quarter had more than twenty
+  minutes with as many clips cut and sent, and none with a frame lost or a queue over 12. On the second, over 68
+  minutes, the seconds with a cut and a transfer at once had the latency of the idle ones (p95 84 and 85 ms from the
+  sensor to the output), and no transfer alone lost a frame.
+- **The second phone's burst was lost as a cut began while another clip was being sent**: in that second the latency
+  went to 190 ms and the longest write was 30 ms, so the writes into the ring did not stall. Its slowest writes, up to
+  108 ms, cost no frame.
+- **A path in the app that could stop the encoder**, found by reading, and closed since (N4): the ring wrote, read,
+  made and deleted its files under the lock of its index; the thread that times the frames waited for that lock while
+  it held the recorder's; and the encoder's callback, which must give each buffer back before the encoder goes on, waits
+  for the recorder's. A storage that took a second would have stopped the encoder for as long. The storage is now
+  touched under no lock.
+
+Whether that path was the first phone's second is for its CSV to say (its recording had not ended when this was
+written): a `writeMaxMs` near a second beside the queue of 153 says yes; a small one says that the encoder or the camera
+stopped by itself, and that this change does not help.
 
 ## The CSV
 
