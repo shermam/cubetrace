@@ -60,14 +60,15 @@ android {
 }
 
 dependencies {
-    // The account and the diagnostics (docs/PLAN.md, N2a).
-    implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+    // The account and the diagnostics (docs/PLAN.md, N2a). Firebase's 35 and googleid's 1.2.1 are compiled
+    // with Kotlin 2.4, which the Kotlin of this Android Gradle Plugin (2.2) cannot read.
+    implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
     implementation("com.google.firebase:firebase-functions")
     implementation("androidx.credentials:credentials:1.6.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
 
     testImplementation("junit:junit:4.13.2")
     // A JSON parser for the JVM tests (Android's own is a stub there).
