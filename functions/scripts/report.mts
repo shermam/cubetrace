@@ -419,8 +419,8 @@ export class Query {
 
 /**
  * The devices of `events` that are the native camera app (N2a, android/): Android and installed, as
- * Chrome's installed app is, and told from it by what only the native app records, its Android API
- * level at a start or a kind of its own.
+ * Chrome's installed app is, and told from it by what only the native app records: its Android API
+ * level at a start, a camera's frames per burst, a recording's folder, or a kind of its own.
  */
 export function nativeDevices(events: readonly ReportEvent[]): ReadonlySet<string> {
   return new Set(
@@ -428,6 +428,9 @@ export function nativeDevices(events: readonly ReportEvent[]): ReadonlySet<strin
       .filter(
         (event) =>
           (event.kind === 'app.start' && num(event, 'sdk') !== null) ||
+          (event.kind === 'camera.on' && num(event, 'batch') !== null) ||
+          ((event.kind === 'recording.started' || event.kind === 'recording.stopped') &&
+            text(event, 'folder') !== null) ||
           event.kind === 'recording.minute' ||
           event.kind === 'recording.lock' ||
           event.kind.startsWith('diagnostics.'),

@@ -2818,7 +2818,7 @@ describe('the native camera app (N2a)', () => {
   const soak = (): ReportEvent[] => [
     at(t0, 'app.start', { firstStart: true, updated: false, sdk: 33 }, G60),
     at(t0 + 1000, 'account.signin', { outcome: 'ok', code: null }, G60),
-    at(t0 + 2000, 'camera.on', { mode: '1080p120', fps: 120 }, G60),
+    at(t0 + 2000, 'camera.on', { mode: '1080p120', fps: 120, batch: 4 }, G60),
     at(t0 + 3000, 'recording.started', { camera: 'phone-rear', segment: 'soak', folder }, G60),
     at(t0 + 63_000, 'recording.minute', { minute: 1, fps: 120, dropped: 0 }, G60),
     at(
@@ -2868,6 +2868,21 @@ describe('the native camera app (N2a)', () => {
     expect(isFailure(failed)).toBe(true);
     expect(failureMessage(failed)).toBe(`${folder}: HTTP 403`);
     expect(roundReport([...soak(), failed], { days: 7, nowMs: NOW })).toContain('| not sent yet |');
+  });
+
+  it('is known by any one of the events only it writes, and Chrome’s are not taken for it', () => {
+    const own = ['app.start', 'camera.on', 'recording.started', 'recording.minute'];
+    for (const event of soak().filter((e) => [...own, 'recording.stopped'].includes(e.kind))) {
+      expect(nativeDevices([event]).size, event.kind).toBe(1);
+    }
+    const web = [
+      at(t0, 'app.start', { firstStart: false }, G60),
+      at(t0, 'camera.on', { label: 'camera2 0, facing back', fps: 30 }, G60),
+      at(t0, 'recording.started', { camera: 'phone-rear', codec: 'avc1.640028' }, G60),
+      at(t0, 'recording.stopped', { camera: 'phone-rear', why: 'left', dropped: 0 }, G60),
+      at(t0, 'error.app', { where: 'recording', message: 'x' }, G60),
+    ];
+    expect(nativeDevices(web).size).toBe(0);
   });
 
   it('is no evidence of the web app’s checklists', () => {

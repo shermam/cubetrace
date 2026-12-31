@@ -19,6 +19,9 @@ class SignRefused(
 /** The sending stopped in the middle of a file, because it may not go on. */
 class SendingHeld : Exception()
 
+/** The bucket answered a PUT with something other than success. */
+private class NotTaken(status: Int, file: String) : IOException("HTTP $status for $file")
+
 interface Signer {
     /** Throws [SignRefused], or an [IOException] for what another try may cure. */
     fun sign(folder: String, files: List<FileToSign>): List<SignedFile>
@@ -51,10 +54,11 @@ class DiagnosticsSender(
     interface Listener {
         fun onSent(folder: String, files: Int, bytes: Long, ms: Long, tries: Int)
 
-        fun onFailed(folder: String, reason: String, files: Int, tries: Int)
+        /** [dropped]: refused for good, never to be tried again; else it waits for the next occasion. */
+        fun onFailed(folder: String, reason: String, files: Int, tries: Int, dropped: Boolean)
     }
 
-    private enum class End { DONE, HELD, FAILED }
+    private enum class End { NEXT, STOP }
 
     /** Sends the folders under [roots] that have something pending, the oldest first. */
     fun sweep(roots: List<File>) {
@@ -65,11 +69,11 @@ class DiagnosticsSender(
                 .filter { it.exists }
                 .sortedBy { it.folder.name.substringAfter('-') }
         for (folder in pending) {
-            // What stopped one folder (the network, the quota) would stop the next.
-            if (send(folder) != End.DONE) return
+            if (send(folder) == End.STOP) return
         }
     }
 
+    /** What stops one folder (a recording, the network, the quota) would stop the next; its own files would not. */
     private fun send(pending: PendingFolder): End {
         val name = pending.folder.name
         val startMs = nowMs()
@@ -78,10 +82,10 @@ class DiagnosticsSender(
         var tries = 0
         var inVain = 0
         while (true) {
-            if (!goOn()) return End.HELD
+            if (!goOn()) return End.STOP
             tries += 1
             val before = files
-            val reason =
+            val failure =
                 try {
                     round(pending) {
                         files += 1
@@ -89,26 +93,28 @@ class DiagnosticsSender(
                     }
                     null
                 } catch (_: SendingHeld) {
-                    return End.HELD
+                    return End.STOP
                 } catch (e: SignRefused) {
                     val left = pending.files().size
                     // A request the function cannot take will not be better tomorrow.
-                    if (e.code == INVALID) pending.clear()
-                    listener.onFailed(name, "${e.code}: ${e.message}", left, tries)
-                    return if (e.code == INVALID) End.DONE else End.FAILED
+                    val dropped = e.code == INVALID
+                    if (dropped) pending.clear()
+                    listener.onFailed(name, "${e.code}: ${e.message}", left, tries, dropped)
+                    return if (dropped) End.NEXT else End.STOP
                 } catch (e: IOException) {
-                    e.message ?: e.javaClass.simpleName
+                    e
                 }
-            if (reason == null) {
+            if (failure == null) {
                 pending.clear()
                 if (files > 0) listener.onSent(name, files, bytes, nowMs() - startMs, tries)
-                return End.DONE
+                return End.NEXT
             }
             if (files > before) inVain = 0
             inVain += 1
             if (inVain == TRIES) {
-                listener.onFailed(name, reason, pending.files().size, tries)
-                return End.FAILED
+                val reason = failure.message ?: failure.javaClass.simpleName
+                listener.onFailed(name, reason, pending.files().size, tries, dropped = false)
+                return if (failure is NotTaken) End.NEXT else End.STOP
             }
             sleep(BACKOFF_MS[inVain - 1])
         }
@@ -125,7 +131,7 @@ class DiagnosticsSender(
                 if (!goOn()) throw SendingHeld()
                 val to = signed[file.name] ?: throw IOException("${file.name} was not signed")
                 val status = transport.put(file, ask.bytes, to, goOn)
-                if (status !in 200..299) throw IOException("HTTP $status for ${file.name}")
+                if (status !in 200..299) throw NotTaken(status, file.name)
                 pending.sent(file)
                 onFile(ask.bytes)
             }

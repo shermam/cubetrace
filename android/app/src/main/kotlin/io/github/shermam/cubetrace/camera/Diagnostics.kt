@@ -18,6 +18,8 @@ import io.github.shermam.cubetrace.camera.core.EventDevice
 import io.github.shermam.cubetrace.camera.core.EventQueue
 import io.github.shermam.cubetrace.camera.core.PendingFolder
 import io.github.shermam.cubetrace.camera.core.cloudEvent
+import io.github.shermam.cubetrace.camera.core.orphans
+import io.github.shermam.cubetrace.camera.core.scrubbed
 import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
@@ -80,6 +82,7 @@ class Diagnostics(
         uid = account.uid
         sayStart()
         if (uid != null) record("account.signin", "outcome" to "resumed", "code" to null)
+        queueOrphans()
         account.watch(::onAccount)
         if (account.available) {
             context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
@@ -102,20 +105,30 @@ class Diagnostics(
     /** What went wrong in [where]: `camera`, `encoder`, `recorder`, `signin` or `diagnostics`. */
     fun error(where: String, message: String?) = record("error.app", "where" to where, "message" to message)
 
-    /** In the background the process may end at any moment: what is queued is written, and no longer waits. */
-    fun setBackground(background: Boolean) =
+    /**
+     * In the background the process may end at any moment: what is queued is written, and no longer waits.
+     * Back on the screen the files go on: a network the system had blocked meanwhile is not a new one, so
+     * no callback says that it can be used again.
+     */
+    fun setBackground(background: Boolean) {
         events.post {
             queue.background = background
             if (background) flush()
         }
+        if (!background) sendPending()
+    }
 
     fun signIn(activity: Activity) =
         account.signIn(activity) { outcome ->
             record("account.signin", "outcome" to if (outcome.code == null) "ok" else "failed", "code" to outcome.code)
             if (outcome.code != null) {
-                Trace.i("sign-in: ${if (outcome.cancelled) "cancelled" else "error"}: ${outcome.code}")
+                val how = if (outcome.cancelled) "cancelled" else "error"
+                Trace.i("sign-in: $how: ${outcome.code}: ${scrubbed(outcome.message.orEmpty())}")
                 if (!outcome.cancelled) error("signin", "${outcome.code}: ${outcome.message}")
-                lastSending = if (outcome.cancelled) null else "The sign-in failed: ${outcome.message ?: outcome.code}"
+                // Google's provider also calls cancelled what it refused itself (a key it does not know): the
+                // message is the only way to tell that from a sheet the person closed.
+                val said = if (outcome.cancelled) "Not signed in" else "The sign-in failed"
+                lastSending = "$said: ${outcome.message ?: outcome.code}"
             } else {
                 Trace.i("sign-in: ok")
                 lastSending = null
@@ -141,6 +154,30 @@ class Diagnostics(
             Trace.copyTo(folder)
             PendingFolder(folder).fill()
             sendPending()
+        }
+    }
+
+    /** Queues the recordings an earlier start left unfinished, each with that start's log: how it died. */
+    private fun queueOrphans() {
+        if (!account.available) return
+        guarded(files, "looking for unfinished recordings") {
+            val root = CaptureEngine.root(context)
+            val dir = Trace.dir(context)
+            val folders = root.listFiles().orEmpty().filter { it.isDirectory }
+            val found = orphans(folders.associate { it.name to it.list().orEmpty().toList() }, dir.list().orEmpty().toList(), start)
+            for (orphan in found) {
+                val folder = File(root, orphan.folder)
+                Trace.i("diagnostics: ${orphan.folder} was never finished: queued with ${orphan.log ?: "this start's log"}")
+                // Before the copy too, whose presence says that the folder was queued once.
+                PendingFolder(folder).fill()
+                if (orphan.log == null) {
+                    Trace.copyTo(folder)
+                } else {
+                    File(dir, orphan.log).copyTo(File(folder, orphan.log), overwrite = true)
+                }
+                PendingFolder(folder).fill()
+            }
+            if (found.isNotEmpty()) sendPending()
         }
     }
 
@@ -253,10 +290,12 @@ class Diagnostics(
             say("$folder: $files files sent")
         }
 
-        override fun onFailed(folder: String, reason: String, files: Int, tries: Int) {
-            Trace.i("diagnostics: error: $folder not sent ($files files, tries: $tries): $reason")
+        override fun onFailed(folder: String, reason: String, files: Int, tries: Int, dropped: Boolean) {
+            val how = if (dropped) "refused and dropped" else "not sent yet"
+            Trace.i("diagnostics: error: $folder $how ($files files, tries: $tries): $reason")
             record("diagnostics.failed", "folder" to folder, "reason" to reason, "files" to files, "tries" to tries)
-            say("$folder: $files files not sent yet: $reason")
+            if (dropped && folder.startsWith(LOG_FOLDER)) File(logs, folder).deleteRecursively()
+            say("$folder: $files files $how: $reason")
         }
 
         private fun say(line: String) {

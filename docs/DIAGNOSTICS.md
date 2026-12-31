@@ -186,12 +186,15 @@ same phone, under an installation of its own.
 | `recording.stopped` | Its files are closed. | `why` (`person`, `background`, `error`), `seconds`, `frames`, `dropped`, `verdict` (the worst of the checks: `PASS`, `CHECK`, `FAIL`), `checks` (each check of the report with its verdict, as one text; a recording under 30 minutes is a `CHECK` for its duration), `files` and `bytes` (of its folder, the videos too), `folder` |
 | `recording.lock` | Lock found how far the camera obeys, or Unlock; recording or not. | `stage` (`manual`, `held`, `not-held`, `unlocked`) |
 | `diagnostics.sent` | A folder's small files are all in the bucket. | `folder`, `files`, `bytes`, `ms`, `tries` (of this sending: one held by a recording or by the network goes on as another) |
-| `diagnostics.failed` | A folder was given up until the next occasion, after three tries in a row in vain, or at once at a refusal (the quota). A failure in the report. | `folder`, `reason`, `files` (still to send), `tries` |
+| `diagnostics.failed` | A folder was given up until the next occasion, after three tries in a row in vain, or at once at a refusal of the function (the quota). One refusal is for good: at `invalid-argument`, a request the function cannot take, the folder is dropped and never tried again (its files stay on the phone). A failure in the report. | `folder`, `reason`, `files` (still to send), `tries` |
 | `error.app` | What the app's log has as an error. | `where` (`camera`, `encoder`, `recorder`, `signin`, `diagnostics`), `message` |
 
 **The files.** When a recording ends, the phone sends its report and log, its CSV, its frames files and the
 app's own log so far to `users/<uid>/diagnostics/<installation>/<folder>/`, `<folder>` being the events'
-`folder`; a log sent with "Send diagnostics" is under `app-<start>`. The videos are never there. The
+`folder`; a log sent with "Send diagnostics" is under `app-<start>`. The videos are never there. A
+recording whose process died before it was finished has no `recording.stopped`: the next start sends what files it
+has with the log of the start that recorded it, and only a `diagnostics.sent` with its `folder`, after that start's
+`app.start`, says so. The
 coordinator, with the credentials of the round report, lists them and copies a folder:
 
 ```

@@ -63,8 +63,10 @@ recording runs, because the sheet opens over the app and leaving the app ends a 
 
 Recording never waits for the account. Signed out, the app records as before: a recording's small files wait
 in its folder and go after the next sign-in, whenever it comes, while the events wait only in memory, the
-last 500, and are lost when the app is closed. If the sign-in fails, the line says why; an error that names
-the developer or the configuration usually means that the build was not signed with the shared key.
+last 500, and are lost when the app is closed. If the sign-in fails, the line says why, and so does
+the log. "Not signed in" is what Google reports as cancelled: the sheet closed by you, but also refusals of its
+own, such as "Account reauth failed". Such a message, or an error that names the developer or the
+configuration, usually means that the build was not signed with the shared key.
 
 ## What leaves the phone, and what never does
 
@@ -77,8 +79,14 @@ Signed in, the app sends two things, both to the account's own space, and both b
   the app's own log of that start, copied into the folder as `log-<start>.txt`. They go to
   `users/<account>/diagnostics/<installation>/soak-<start>/` in the project's bucket. The line under the
   account says when they are there. A `pending.json` in the folder lists what has not been sent yet: it goes
-  on at the next start, at the next sign-in and when the network returns. No file is sent while a recording
+  on at the next start, at the next sign-in, when the app comes back to the screen and when the network
+  returns. No file is sent while a recording
   runs, so that the encoder shares nothing with an upload; one under way stops, and that file begins again.
+
+A recording whose app died before finishing it (a crash, the system ending the process) is found at the next
+start and sent as the others are, with what files it has: the CSV and the log up to the last second, and the
+frames files of the minutes already closed. The log beside them is that of the start that recorded it, where
+the end is, or of this start when that one is no longer kept.
 
 **Send diagnostics** sends the log of this start now, without a recording, as `app-<start>`: for when the app
 does something wrong and there is no recording to show it.

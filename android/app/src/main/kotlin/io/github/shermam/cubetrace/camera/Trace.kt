@@ -1,5 +1,6 @@
 package io.github.shermam.cubetrace.camera
 
+import android.content.Context
 import android.os.Process
 import android.util.Log
 import io.github.shermam.cubetrace.camera.core.LogFile
@@ -20,9 +21,12 @@ object Trace {
 
     @Volatile private var log: LogFile? = null
 
+    /** Where the logs of the last starts are. */
+    fun dir(context: Context) = File(context.getExternalFilesDir(null) ?: context.filesDir, "logs")
+
     /** Once, as the process starts: the file is `log-<start>.txt` in [dir]. */
-    fun open(dir: File, start: String) {
-        worker.post { log = LogFile(dir, start) }
+    fun open(context: Context, start: String) {
+        worker.post { log = LogFile(dir(context), start) }
     }
 
     fun i(line: String) {

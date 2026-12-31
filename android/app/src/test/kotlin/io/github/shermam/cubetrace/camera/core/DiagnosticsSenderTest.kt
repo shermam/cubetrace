@@ -56,8 +56,8 @@ class DiagnosticsSenderTest {
                     said += "$folder sent $files files $bytes bytes $tries tries"
                 }
 
-                override fun onFailed(folder: String, reason: String, files: Int, tries: Int) {
-                    said += "$folder failed $files files $tries tries: $reason"
+                override fun onFailed(folder: String, reason: String, files: Int, tries: Int, dropped: Boolean) {
+                    said += "$folder ${if (dropped) "dropped" else "failed"} $files files $tries tries: $reason"
                 }
             },
         ).sweep(listOf(temporary.root, File(temporary.root, "absent")))
@@ -123,12 +123,12 @@ class DiagnosticsSenderTest {
     fun threeTriesInVainLeaveTheRestForTheNextStart() {
         val pending = recording()
         answers += { 200 }
-        repeat(3) { answers += { 503 } }
+        repeat(3) { answers += { throw IOException("connection reset") } }
         recording("soak-20261231-111500")
         sweep()
-        assertEquals(listOf("$name failed 2 files 3 tries: HTTP 503 for $name.csv"), said)
+        assertEquals(listOf("$name failed 2 files 3 tries: connection reset"), said)
         assertEquals(listOf("$name.csv", "$name.log"), pending.files().map { it.name })
-        // The next folder would have met the same: it was not tried.
+        // The next folder would have met the same network: it was not tried.
         assertTrue(calls.all { it.first.endsWith(name) })
 
         said.clear()
@@ -137,6 +137,22 @@ class DiagnosticsSenderTest {
             listOf("$name sent 2 files 8 bytes 1 tries", "soak-20261231-111500 sent 3 files 10 bytes 1 tries"),
             said,
         )
+    }
+
+    @Test
+    fun aFileTheBucketRefusesDoesNotKeepTheNextFolderWaiting() {
+        val pending = recording()
+        recording("soak-20261231-111500")
+        repeat(3) { answers += { 400 } }
+        sweep()
+        assertEquals(
+            listOf(
+                "$name failed 3 files 3 tries: HTTP 400 for phone-rear.soak.000.frames.json",
+                "soak-20261231-111500 sent 3 files 10 bytes 1 tries",
+            ),
+            said,
+        )
+        assertTrue(pending.exists)
     }
 
     @Test
@@ -161,7 +177,13 @@ class DiagnosticsSenderTest {
         signings += { throw SignRefused("invalid-argument", "folder is not one") }
         sweep()
         assertFalse(pending.exists)
-        assertEquals("soak-20261231-111500 sent 3 files 10 bytes 1 tries", said.last())
+        assertEquals(
+            listOf(
+                "$name dropped 3 files 1 tries: invalid-argument: folder is not one",
+                "soak-20261231-111500 sent 3 files 10 bytes 1 tries",
+            ),
+            said,
+        )
     }
 
     @Test

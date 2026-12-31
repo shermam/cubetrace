@@ -73,6 +73,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     private var minutes: MinuteMeter? = null
     private var lockSaid = LockControl.Stage.UNLOCKED
 
+    /** One object, by which this screen knows whether the diagnostics still speak to it. */
+    private val accountChanged: () -> Unit = { showAccount() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A soak is half an hour without a touch, and a dark screen ends it.
@@ -94,7 +97,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         started = true
         broken = false
         diagnostics.setBackground(false)
-        diagnostics.onChange = ::showAccount
+        diagnostics.onChange = accountChanged
         showAccount()
         orientation.enable()
         if (granted()) {
@@ -108,8 +111,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         started = false
         orientation.disable()
         reconcile()
-        diagnostics.onChange = null
-        diagnostics.setBackground(true)
+        // Closed with Back and opened again at once, the new screen starts before this one stops.
+        if (diagnostics.onChange === accountChanged) {
+            diagnostics.onChange = null
+            diagnostics.setBackground(true)
+        }
         super.onStop()
     }
 
