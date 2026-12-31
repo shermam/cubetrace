@@ -1459,7 +1459,8 @@ one Wi-Fi. The web Camera page closed on that phone: only one of the two can hav
 The round that decides the `v0.6.0` tag. By day, the desk in plenty of light: the first native session was at
 night, with the exposure at its limit (8.23 ms, ISO 1600) and the focus hunting. The laptop as the host, on
 https://shermam.github.io/cubetrace/ once its footer reads `cubetrace 0.6.0 · <commit>`, with its two cameras on;
-the native app of the same version, from CI's APK of `main` (`adb install -r`), on both Moto g60s, each on its
+the native app of the same version (Actions → Android → Run workflow on `main`, since a new version alone does not
+build one; then `adb install -r`), on both Moto g60s, each on its
 stand and its charger, signed in to the host's account; all on one Wi-Fi, and cubetrace closed in the phones'
 Chrome. Nothing to pull by hand: the frame rates, the drops, the temperatures and the transfers are in the events.
 

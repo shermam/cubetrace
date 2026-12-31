@@ -304,8 +304,8 @@ Add camera again for the second phone, while the first is connected: `phone-rear
 app ([`android/README.md`](android/README.md)) records it at 120, each frame timed by the sensor, and is a camera of
 the rig like any phone.
 
-1. *Install.* On GitHub, Actions → Android → the latest run on `main` → the artifact `cubetrace-camera-debug`;
-   unzip it and, the phone on its cable with USB debugging on, `adb install -r app-debug.apk` (it installs over the
+1. *Install.* On GitHub, Actions → Android → the latest run on `main` (a run comes with each change of the app; Run
+   workflow makes one of the current version) → the artifact `cubetrace-camera-debug`; unzip it and, the phone on its cable with USB debugging on, `adb install -r app-debug.apk` (it installs over the
    one before, sign-in and settings kept).
 2. *Sign in*, at the top of its screen, with the MacBook's account.
 3. *Pair.* On the MacBook, Add camera as above; on the phone, **Pair**, then the 8 characters or "Scan the QR code"
