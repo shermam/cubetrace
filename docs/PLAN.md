@@ -18,7 +18,7 @@ Status legend: ⬜ not started · 🟦 in progress (branch named) · 🟨 in rev
 | 3. Cloud | Firebase auth, session index, upload queue with signed URLs (R2 or GCS by configuration), budget alert, QA view across devices. | ✅ 0.3.0 (2026-10-02: T3.0–T3.6 merged and deployed; the tag from the GitHub UI on 2896591 or later). Follow-ups T3.6–T3.9 merged the same day (the installed app's sign-in, the cube's whole record, the 3D cube in the clip viewer, the diagnostics events), for 0.4.0 |
 | 4. Remote cameras | WebRTC pairing by QR, clock sync, remote cuts, clip transfer over the data channel. | ✅ 0.4.0 (2026-10-04: T4.0–T4.4, T4.2a and T4.2b merged and deployed; the tag from the GitHub UI on 16ad587). Open: #61 closes when a pairing stays converged for 20 minutes; the measured cells of `docs/DEVICES.md` |
 | 5. The rig's eyes and hands | The phone's picture at full size with its health, remote camera controls from the laptop, the host's capture latency measured per attempt, every phone's clips, the laptop's cameras more than one. | ✅ 0.5.0 (2026-10-15: T5.1–T5.3 on 10-09 and 10-15, T5.2a, T5.6 and T5.5 added from the first week's events and the owner's asks, T5.4; merged and deployed; the tag from the GitHub UI on c6e153b pending, v0.4.0's on 16ad587 too). Open: issue #67 until the "After T5" round; the cells of `docs/DEVICES.md` |
-| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | 🟦 T6.1 merged 2026-12-30; N1, N2a and N2b merged 2026-12-31 (#77, #78, #79); first native session 2026-12-31; N3 in progress |
+| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | ✅ done 2026-12-31 (T6.1 #76, N1 #77, N2a #78, N2b #79, N3 #80); the `v0.6.0` tag after the owner's daylight round ("After N3") |
 | 7. Community | consent flow, quotas, delete-my-data, community mode. | ⬜ |
 
 ## Phase 1 task board
@@ -3220,7 +3220,7 @@ USB webcam gives the laptop 60 since T5.5). A second g60 is on the owner's desk 
 | N1 | `android`: the capture alone: preview, recording at the camera's best fps with every frame's time, MP4 and frames files on the phone, the soak test and its report | N0 | ✅ 2026-12-31 (#77) |
 | N2a | `android` + `functions`: sign-in with Google, one signing key for every build, and the phone's evidence into the cloud by itself: diagnostics events as the web app's and each recording's small files (CSV, report, frames files, the app's log) into the bucket through a new signed-upload function | N1 | ✅ 2026-12-31 (#78) |
 | N2b | `android`: a camera of the rig: pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N2a | ✅ 2026-12-31 (#79) |
-| N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2b | 🟨 |
+| N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2b | ✅ 2026-12-31 (#80) |
 
 Waves: T6.1 first (one agent); N0 by the owner meanwhile; N1 → N2a → N2b → N3, one agent at a time.
 
@@ -3665,6 +3665,29 @@ go to a later task), none to the protocol, none to the records' shapes.
 
 Acceptance: `npm run lint && npm test && npm run build && npm run e2e` green; CI green; the owner's
 daylight round ("After N3") decides the `v0.6.0` tag.
+
+**Outcome (2026-12-31, #80).** As contracted. (1) `REMOTE_CLOCK_HOLD` (`samples: 6, spreadMs: 10`)
+beside the entry thresholds, the verdict judged at every sample and kept (`#converged`), the "a clock
+moved" rule applied in both states; `remote-clock-sim.ts` gained `nativeWifi`, the link of the first
+native session (the least trip 31 ms, three trips in ten quick, the others held tens of ms on one
+leg), and the test replays it: the entry rule alone withdraws more than ten times a session, the hold
+at most twice over all seeds and not at all on most; two more tests for the kept samples coming and
+going around ten and for the withdrawal under 6 or over 10 ms. (2) The bounds stay; the viewer's
+caption takes the mean of the steady intervals (`clipRate`), since the median of 8.3 and 8.4 said
+120.5 fps of a 120 fps clip; specs over a 120 fps clip in `clip-sync`, `clip-viewer`, `camera-format`,
+`remote-status` and `remote-cuts-service`. (3) `session.json` is by design: the queue sends it two
+minutes after its last change, a paired phone's clock sync changes it every minute, so it leaves two
+minutes after the phone left (the page open) or at the next start; pinned by a test in
+`queue.test.ts`, said in `queue.ts`, `docs/DATA-MODEL.md` §10 and `docs/USER-ACTIONS.md`. (4) and
+(5) as listed: `docs/DEVICES.md` (the native g60's lag row, link row, mode row and a table of what
+the recording cost the phone), `README.md`'s desk rig, "After N3" (the daylight round on both g60s:
+Lock, thirty minutes, a fast cadence, the viewer, the session's file), `docs/CHANGELOG.md` 0.6.0,
+`package.json` and every workspace at 0.6.0. One thing more: `android.yml` runs on changes of
+`android/` and the fixtures, not of `package.json`, so the APK that says 0.6.0 takes a run of the
+Android workflow by hand (Actions → Android → Run workflow on `main`), which the README and the round
+say. Phase 6 is done but for the `v0.6.0` tag, the owner's after the daylight round; the native
+app's follow-ups (the transfer queue at a fast cadence, a Lock from the phone's own screen, the
+preview's 30 fps as the check's limit) wait for that round's evidence.
 
 ## Phase 7
 
