@@ -241,6 +241,11 @@ export interface ClipReport {
    * with fewer than two. The latency's step of issue #67 came with a slower cadence.
    */
   readonly frameIntervalMs: number | null;
+  /**
+   * What finding the clip's `audioLagMs` took the clip worker, ms (T6.2): its sound decoded once and
+   * its onsets averaged at the moves; null when it was not looked for.
+   */
+  readonly audioLagCostMs: number | null;
 }
 
 /**
@@ -302,6 +307,11 @@ export interface SaveClipParams {
   readonly segment: VideoSegment;
   /** The frame rate the camera's track reports, for the entry's `fpsNominal`. */
   readonly fpsNominal: number;
+  /**
+   * The segment's moves on the host clock, by the attempt's clock fit (`moveTimes`), whose clicks say
+   * where the clip's sound is (T6.2, audio-lag.ts); absent, it is not measured.
+   */
+  readonly movesHostMs?: readonly number[];
   /**
    * The build of the app, which the clip's frames file names as `app` (T3.7: every JSON file the app
    * writes names the build that wrote it); absent, the frames file names none.

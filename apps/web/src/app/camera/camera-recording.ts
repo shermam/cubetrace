@@ -2,6 +2,7 @@ import { computed, signal } from '@angular/core';
 import {
   LatencyDrift,
   NO_AUDIO_DATA,
+  moveTimes,
   type CaptureConfig,
   type CaptureHandle,
   type CaptureStats,
@@ -841,6 +842,7 @@ export class CameraRecording {
       return;
     }
     const fpsNominal = frameRateOf(recorded.entry);
+    const moves = record ?? session.attemptMoves(attempt);
     let clip: VideoClip;
     let report: ClipReport;
     try {
@@ -854,6 +856,8 @@ export class CameraRecording {
         camera: recorded.entry.label,
         segment,
         fpsNominal,
+        // The clicks of the segment's moves say where the clip's sound is (T6.2).
+        ...(moves === null ? {} : { movesHostMs: moveTimes(moves.moves, moves.clock, segment) }),
         // The frames file names the build that wrote it (T3.7).
         app: APP_BUILD,
       });
@@ -917,6 +921,10 @@ export class CameraRecording {
         motionPeakMs: lagged.motionPeakMs ?? null,
         motionSpreadMs: lagged.motionSpreadMs ?? null,
         motionLagMs: lagged.motionLagMs ?? null,
+        // T6.2: the sound's lag by the cube's clicks, and what finding it took.
+        audioLagMs: clip.audioLagMs ?? null,
+        audioLagZ: clip.audioLagZ ?? null,
+        audioLagCostMs: report.audioLagCostMs,
         pipeline: { ...pipelineSummary(this.recentStats, startHostMs, endHostMs + 2000) },
       },
       { session: attempt.session, attempt: attempt.index },

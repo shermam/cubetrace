@@ -223,6 +223,18 @@ export interface VideoClip {
    */
   motionLagMs?: number | null;
   /**
+   * The lag of the clip's sound behind the cube's time by the cube's own clicks, in ms (docs/PLAN.md
+   * T6.2): a move made at host time `m` is heard `m + audioLagMs − firstFrameHostMs` into the clip;
+   * negative when the sound leads. Null without sound, with fewer than 10 moves, or when no lag
+   * stands out. Absent from the files written before T6.2.
+   */
+  audioLagMs?: number | null;
+  /**
+   * How far the peak behind `audioLagMs` stands above the mean over all the lags, in their standard
+   * deviations (T6.2); null with it.
+   */
+  audioLagZ?: number | null;
+  /**
    * False once the clip's MP4 is no longer on the device that recorded it: the upload queue deleted
    * it after its upload was confirmed (docs/PLAN.md T3.3), and it is in the dataset's bucket; its
    * frames file stays. Absent while the MP4 is there (true means the same), and in the uploaded
@@ -415,6 +427,16 @@ export class AttemptMachine {
     return { ...this.#events };
   }
 
+  /** The moves so far (copies), as the record will have them. */
+  get moves(): AttemptMove[] {
+    return this.#moves.map((m) => ({ ...m }));
+  }
+
+  /** The cube clock's fit over them; null while they make no line. */
+  get clock(): CubeClockParams | null {
+    return this.#clock.hasLine ? this.#clock.params : null;
+  }
+
   /** When {@link markDnf} ended the attempt; null otherwise. Not part of attempt.json. */
   get dnfMs(): number | null {
     return this.#dnfMs;
@@ -554,8 +576,8 @@ export class AttemptMachine {
       scrambledFacelets: this.#scrambled,
       crossFace: report.crossFace,
       events: { ...this.#events },
-      moves: this.#moves.map((m) => ({ ...m })),
-      clock: this.#clock.hasLine ? this.#clock.params : null,
+      moves: this.moves,
+      clock: this.clock,
       result: {
         timeMs,
         inspectionMs:

@@ -460,6 +460,14 @@
           "description": "The camera's lag behind the cube from this clip's own moves (T5.3): its check's offsetMs plus how far motionPeakMs moved from the check's motionPeakAtCheckMs; null without a peak or without a check that measured its own. Absent from the files written before T5.3.",
           "type": ["number", "null"]
         },
+        "audioLagMs": {
+          "description": "The lag of the clip's sound behind the cube's time by the cube's own clicks, ms (T6.2): negative when the sound leads; null without sound, with fewer than 10 moves or when no lag stands out. Absent from the files written before T6.2.",
+          "type": ["number", "null"]
+        },
+        "audioLagZ": {
+          "description": "How far the peak behind audioLagMs stands above the mean over all the lags, in their standard deviations (T6.2); null with it.",
+          "type": ["number", "null"]
+        },
         "local": {
           "description": "False once the MP4 is no longer on the device that recorded it: deleted after its upload was confirmed, it is in the dataset's bucket (docs/DATA-MODEL.md §7, T3.3); its frames file stays. Absent while the file is there, which true means too, and in the uploaded attempt.json. Written by the builds before T4.2a only: since then the device keeps this to itself (uploads.json and the attempt's folder), and the record does not change when a clip leaves the device.",
           "type": "boolean"

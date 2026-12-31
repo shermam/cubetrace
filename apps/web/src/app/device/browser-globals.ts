@@ -34,6 +34,8 @@ export interface BrowserGlobals {
   readonly URL?: Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'>;
   /** Streams of tracks, for a remote camera's live preview (T4.3). */
   readonly MediaStream?: typeof MediaStream;
+  /** The Web Audio API, which holds back the clip viewer's sound until its picture (T6.2). */
+  readonly AudioContext?: typeof AudioContext;
   /**
    * The Compute Pressure API's observer (Chrome 125+; TypeScript's DOM library has none), for a camera
    * device's pressure in its `state` messages (T5.1, camera-device/pressure.ts).

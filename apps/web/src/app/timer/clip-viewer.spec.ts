@@ -39,6 +39,7 @@ import {
   moveAt,
 } from './clip-viewer';
 import { clipsExtent, nominalTiming, placeAt } from './clip-sync';
+import { FakeAudioContext } from './clip-sound-testing';
 import { ClipViewing } from './clip-viewing';
 import { TWISTY_LOADER } from './scramble-view';
 
@@ -329,6 +330,8 @@ describe('ClipViewer', () => {
       dt?: Record<string, number>;
       /** Whether the videos' metadata load by themselves (they do unless false). */
       load?: boolean;
+      /** The Web Audio API (T6.2); none, as in jsdom, by default. */
+      audio?: boolean;
     } = {},
   ): Promise<HTMLElement> {
     urls = [];
@@ -360,6 +363,7 @@ describe('ClipViewer', () => {
                 revoked.push(url);
               },
             },
+            ...(options.audio === true ? { AudioContext: FakeAudioContext } : {}),
             requestAnimationFrame: frames.request,
             cancelAnimationFrame: frames.cancel,
           },
@@ -1098,6 +1102,64 @@ describe('ClipViewer', () => {
       await update();
       expect(muted()).toEqual(expected);
     }
+  });
+
+  it('holds the sound of the tile heard back until its picture: by the camera’s lag and the sound’s lead, longer at a slower speed (T6.2)', async () => {
+    FakeAudioContext.instances.length = 0;
+    const early: AttemptRecord = {
+      ...ATTEMPT,
+      video: [
+        clip('scramble', -2000),
+        { ...clip('solve', -1000, 54), audioLagMs: -896, audioLagZ: 6.5 },
+      ],
+    };
+    const element = await render([], early, { audio: true });
+    const context = FakeAudioContext.instances[0];
+    // Silent until the browser lets the audio run: it would play ahead of its picture.
+    expect(video(element).muted).toBe(true);
+    expect(context.sources).toEqual([]);
+    context.run();
+    await update();
+    expect(video(element).muted).toBe(false);
+    expect(context.sources).toEqual([video(element)]);
+    expect(context.heardAfter(video(element))).toBeCloseTo(0.95, 9);
+
+    click(element, 'clip-play');
+    await update();
+    element.querySelector<HTMLButtonElement>('[data-speed="0.25"]')?.click();
+    await update();
+    expect(context.heardAfter(video(element))).toBeCloseTo(3.8, 9);
+    // A pause silences what was on its way: another delay takes the old one's place.
+    const before = context.delays.length;
+    click(element, 'clip-play');
+    await update();
+    expect(context.delays.length).toBeGreaterThan(before);
+    expect(context.heardAfter(video(element))).toBeCloseTo(3.8, 9);
+    expect(context.sources).toHaveLength(1);
+
+    fixture.destroy();
+    expect(context.state).toBe('closed');
+  });
+
+  it('plays the sound with its element when it need not wait, or the browser has no Web Audio (T6.2)', async () => {
+    FakeAudioContext.instances.length = 0;
+    const element = await render([], ATTEMPT, { audio: true });
+    expect(FakeAudioContext.instances).toEqual([]);
+    expect(video(element).muted).toBe(false);
+    TestBed.resetTestingModule();
+
+    const lagging: AttemptRecord = { ...ATTEMPT, video: [clip('solve', -1000, 54)] };
+    expect(video(await render([], lagging)).muted).toBe(false);
+  });
+
+  it('says a sound more than 2 s early on its tile, and does not play it (T6.2)', async () => {
+    const early: AttemptRecord = {
+      ...ATTEMPT,
+      video: [{ ...clip('solve', -1000, 54), audioLagMs: -2310, audioLagZ: 6 }],
+    };
+    const element = await render([], early, { audio: true });
+    expect(captions(element)[0]).toMatch(/· sound 2\.3 s early$/);
+    expect(video(element).muted).toBe(true);
   });
 
   it('takes Space, comma and full stop while no control has the focus', async () => {

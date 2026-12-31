@@ -11,6 +11,7 @@
 // worker's global scope.
 import type { OpfsDirectoryHandle } from '@cubetrace/storage';
 
+import { measureAudioLag, type AudioDecoding, type AudioLag } from './audio-lag';
 import { SESSIONS_FOLDER } from './clip-files';
 import { deleteClipIf, writeClip } from './clip-writer';
 import { frameIntervalOf } from './latency';
@@ -32,7 +33,15 @@ export interface ClipWorkerEnvironment {
   post(message: WorkerToWindow): void;
   /** The origin private file system's root (`navigator.storage.getDirectory()`). */
   opfsRoot(): Promise<OpfsDirectoryHandle>;
+  /** The browser's audio decoder, for the lag of the clips' sound (T6.2); null where there is none. */
+  readonly decoding?: AudioDecoding | null;
 }
+
+/**
+ * How long the lag of a clip's sound may take, ms (T6.2): a fraction of a second for a solve's; a
+ * decoder that never answers must not hold the clip.
+ */
+export const AUDIO_LAG_TIMEOUT_MS = 5000;
 
 /**
  * Saves clips and removes them, one at a time, in the order they come: a clip's job from the
@@ -79,10 +88,12 @@ export class ClipWorker {
         ...(app === undefined ? {} : { app }),
         latency: job.latency,
       });
+      // Once the clip is safe on the disk.
+      const sound = await this.#audioLag(job);
       this.#answer({
         type: 'mux-and-write-done',
         id,
-        clip,
+        clip: { ...clip, audioLagMs: sound.lag?.lagMs ?? null, audioLagZ: sound.lag?.z ?? null },
         report: {
           lateMs: info.lateMs,
           bufferSeconds: job.bufferSeconds,
@@ -90,6 +101,7 @@ export class ClipWorker {
           audioRebasedMs: info.audioRebasedMs,
           audioConfigMade: info.audio !== null && job.audio.configMade,
           frameIntervalMs: frameIntervalOf(frames.dtMs),
+          audioLagCostMs: sound.costMs,
         },
         // The solve's motion (T5.3) goes on to the window, which finds the camera's lag from it.
         motion: job.motion,
@@ -97,6 +109,34 @@ export class ClipWorker {
     } catch (error: unknown) {
       this.#answer({ type: 'mux-and-write-failed', id, message: describeError(error) });
     }
+  }
+
+  /**
+   * The lag of the clip's sound by the cube's clicks (T6.2) and what finding it took; nulls when it
+   * cannot be looked for. Sound that cannot be decoded costs the clip nothing but this.
+   */
+  async #audioLag(
+    job: ClipJob,
+  ): Promise<{ readonly lag: AudioLag | null; readonly costMs: number | null }> {
+    const { audio, video, frames } = job.cut;
+    const moves = job.request.movesHostMs ?? [];
+    const first = video.chunks.at(0);
+    const decoding = this.#env.decoding ?? null;
+    if (audio === null || first === undefined || decoding === null || moves.length === 0) {
+      return { lag: null, costMs: null };
+    }
+    const begun = performance.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const lag = await Promise.race([
+      measureAudioLag(decoding, audio, first.timestampUs, frames.t0HostMs, moves).catch(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          resolve(null);
+        }, AUDIO_LAG_TIMEOUT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    return { lag, costMs: Math.round(performance.now() - begun) };
   }
 
   async #delete(request: DeleteClipRequest): Promise<void> {
@@ -143,6 +183,14 @@ async function stagingRoot(
   return folder;
 }
 
+/** The scope's `AudioDecoder` and `EncodedAudioChunk`; null where it lacks one. */
+function audioDecoding(scope: object): AudioDecoding | null {
+  const { AudioDecoder, EncodedAudioChunk } = scope as Partial<AudioDecoding>;
+  return AudioDecoder === undefined || EncodedAudioChunk === undefined
+    ? null
+    : { AudioDecoder, EncodedAudioChunk };
+}
+
 /** The worker's global scope, as far as this file uses it. */
 interface WorkerScope extends MessageTarget {
   addEventListener(type: 'message', listener: (event: MessageEvent<unknown>) => void): void;
@@ -163,6 +211,7 @@ if (typeof (globalThis as Record<string, unknown>)['DedicatedWorkerGlobalScope']
         ? storage.getDirectory()
         : Promise.reject(new Error('This browser has no origin private file system in workers.'));
     },
+    decoding: audioDecoding(globalThis),
   });
   scope.addEventListener('message', (event) => {
     const data = event.data;

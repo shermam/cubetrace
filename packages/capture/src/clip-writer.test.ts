@@ -135,6 +135,8 @@ describe('writeClip', () => {
         motionPeakMs: null,
         motionSpreadMs: null,
         motionLagMs: null,
+        audioLagMs: null,
+        audioLagZ: null,
       });
       expect(clip.captureLatencyMs).not.toBe(DETAILS.latency?.capture);
     },

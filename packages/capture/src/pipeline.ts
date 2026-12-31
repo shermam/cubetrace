@@ -288,6 +288,7 @@ class Capture implements CaptureHandle {
           camera: params.camera,
           segment: params.segment,
           fpsNominal: params.fpsNominal,
+          ...(params.movesHostMs === undefined ? {} : { movesHostMs: params.movesHostMs }),
           ...(params.app === undefined ? {} : { app: params.app }),
           ...(params.staging === undefined ? {} : { staging: params.staging }),
         });

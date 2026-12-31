@@ -152,6 +152,7 @@ const A_REPORT: ClipReport = {
   audioRebasedMs: 0,
   audioConfigMade: false,
   frameIntervalMs: 33.3,
+  audioLagCostMs: null,
 };
 
 beforeEach(() => {
@@ -252,6 +253,7 @@ describe('startCapture', () => {
       pending: 0,
       waiting: 0,
       frameIntervalMs: 33.3,
+      audioLagCostMs: null,
     };
     worker.reply({ type: 'stats', stats: { ...STATS, latency } });
 

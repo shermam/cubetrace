@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { APP_BUILD } from '../../environments/version';
-import { NO_AUDIO_DATA, type CaptureStats, type ClipMotion } from '@cubetrace/capture';
+import { NO_AUDIO_DATA, moveTimes, type CaptureStats, type ClipMotion } from '@cubetrace/capture';
 import type { FakeCube } from '@cubetrace/gan';
 import {
   ATTEMPT_SCHEMA,
@@ -641,6 +641,11 @@ describe('RecordingService', () => {
         camera: 'laptop',
         segment: 'scramble',
         fpsNominal: 20,
+        // T6.2: the scramble's moves so far, whose clicks place its sound.
+        movesHostMs: expect.arrayContaining([
+          armed?.scrambleStart,
+          armed?.scrambleDone,
+        ]) as number[],
         app: APP_BUILD,
       },
     ]);
@@ -673,6 +678,8 @@ describe('RecordingService', () => {
         camera: 'laptop',
         segment: 'solve',
         fpsNominal: 20,
+        // T6.2: the segment's moves, whose clicks place its sound.
+        movesHostMs: moveTimes(record.moves, record.clock),
         app: APP_BUILD,
       },
     ]);
@@ -1350,18 +1357,22 @@ describe('RecordingService: the capture latency and the motion lag (T5.3)', () =
     const scrambled = scramble(r, fake);
     expect(capture.meters).toEqual([{ on: true, rect: FRAMING }]);
     await wait(r, SAVE_AFTER_MS);
+    const scrambleAsked = capture.saves[0].params;
     capture.saveNext();
     await settle();
     solve(r, fake, scrambled);
     const record = r.s.service.attempts()[0];
     expect(record.result.status).toBe('solved');
     await wait(r, SAVE_AFTER_MS);
+    const solveAsked = capture.saves[0].params;
     capture.saveNext(
       {
         captureLatencyMs: { p50: 4.1, p95: 11.1, basis: 'timestamp' },
         encodeLatencyMs: { p50: 14, p95: 22 },
+        audioLagMs: 26,
+        audioLagZ: 5.6,
       },
-      { frameIntervalMs: 33.3 },
+      { frameIntervalMs: 33.3, audioLagCostMs: 90 },
       motionOf(record, 80),
     );
     await settle();
@@ -1394,8 +1405,18 @@ describe('RecordingService: the capture latency and the motion lag (T5.3)', () =
       frameIntervalMs: 33.3,
       motionPeakMs: clip?.motionPeakMs,
       motionLagMs: clip?.motionLagMs,
+      // T6.2: the sound's lag, in the record and here.
+      audioLagMs: 26,
+      audioLagZ: 5.6,
+      audioLagCostMs: 90,
       pipeline: { waitingShare: 0, queueMax: 2, pendingMax: 1 },
     });
+    expect(clip).toMatchObject({ audioLagMs: 26, audioLagZ: 5.6 });
+    // Asked with the moves of each clip's own segment: the scramble's while the attempt was under way.
+    expect(scrambleAsked.movesHostMs).toHaveLength(
+      record.moves.filter((move) => move.phase === 'scramble').length,
+    );
+    expect(solveAsked.movesHostMs).toEqual(moveTimes(record.moves, record.clock));
   });
 
   it('measures nothing with "Measure the motion during solves" off: the clip has no peak', async () => {

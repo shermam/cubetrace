@@ -540,6 +540,8 @@ describe('RemoteCutsService', () => {
       motionPeakMs: null,
       motionSpreadMs: null,
       motionLagMs: null,
+      audioLagMs: null,
+      audioLagZ: null,
     });
     expect(
       r.cuts.stateOf(

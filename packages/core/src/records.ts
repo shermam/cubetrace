@@ -814,6 +814,9 @@ const clip = object<VideoClip>({
   motionPeakMs: optional(nullable(num())),
   motionSpreadMs: optional(nullable(num({ min: 0 }))),
   motionLagMs: optional(nullable(num())),
+  // Since T6.2, on the same terms.
+  audioLagMs: optional(nullable(num())),
+  audioLagZ: optional(nullable(num())),
   // Since T3.3, and only once the clip's MP4 was deleted from the device after its upload: absent,
   // the file is there.
   local: optional(bool),

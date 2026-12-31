@@ -47,8 +47,8 @@ export interface ClipDetails {
  * Writes the clip of `camera` for `segment` into the folder of attempt `index` of session
  * `sessionId` (the folder is made if needed; the session's must exist) and returns its `video[]`
  * entry (docs/DATA-MODEL.md §7), with `crop` and `syncResidualMs` null for the caller to fill, and
- * since T5.3 the latencies of its frames (`details.latency`) and its motion's fields null, for the
- * caller to fill.
+ * since T5.3 the latencies of its frames (`details.latency`) and its motion's fields null, and since
+ * T6.2 its sound's lag, for the caller to fill.
  * `frames.json` is written as compact JSON, with the build that wrote it (`details.app`, T3.7) after
  * the clip's names. A clip saved again replaces the files as a whole.
  *
@@ -122,6 +122,8 @@ export async function writeClip(
     motionPeakMs: null,
     motionSpreadMs: null,
     motionLagMs: null,
+    audioLagMs: null,
+    audioLagZ: null,
   };
 }
 
