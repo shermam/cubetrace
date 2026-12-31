@@ -68,6 +68,32 @@ data class SoakReport(
 
     val duration: Verdict get() = if (seconds >= SOAK_SECONDS) Verdict.PASS else Verdict.CHECK
 
+    private val verdicts: List<Pair<String, Verdict>>
+        get() =
+            listOf(
+                "recording" to completion,
+                "duration" to duration,
+                "thermal" to thermal,
+                "dropped" to drops,
+                "latency" to latency,
+                "light" to lightVerdict,
+                "times" to times,
+            )
+
+    /** The worst of the checks: FAIL, then CHECK, then PASS. */
+    val verdict: Verdict
+        get() =
+            verdicts.map { it.second }.let {
+                when {
+                    Verdict.FAIL in it -> Verdict.FAIL
+                    Verdict.CHECK in it -> Verdict.CHECK
+                    else -> Verdict.PASS
+                }
+            }
+
+    /** Every check with its verdict, in one line. */
+    val checks: String get() = verdicts.joinToString(", ") { (name, verdict) -> "$name $verdict" }
+
     fun lines(): List<String> =
         listOf(
             "$completion recording: ${error ?: "stopped by the person"}",

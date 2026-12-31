@@ -52,8 +52,8 @@ class CaptureEngine(
         /** The recording stopped by itself. */
         fun onRecordingError(message: String)
 
-        /** The capture stopped by itself: the engine is to be closed. */
-        fun onError(message: String)
+        /** The capture stopped by itself, its [where] `camera` or `encoder`: the engine is to be closed. */
+        fun onError(where: String, message: String)
 
         /** Closed: another engine can open the camera. */
         fun onClosed()
@@ -96,9 +96,9 @@ class CaptureEngine(
         private set
 
     init {
-        gl = GlPipeline(mode.width, mode.height, ::onPicture, ::onPreviewFrame, ::onPartError)
+        gl = GlPipeline(mode.width, mode.height, ::onPicture, ::onPreviewFrame) { onPartError(CAMERA, it) }
         try {
-            encoder = VideoEncoder(mode, choice, ::onSample, ::onPartError)
+            encoder = VideoEncoder(mode, choice, ::onSample) { onPartError(ENCODER, it) }
         } catch (e: RuntimeException) {
             gl.release()
             throw e
@@ -122,17 +122,17 @@ class CaptureEngine(
         try {
             gl.setWindow(surface, width, height)
         } catch (e: IllegalStateException) {
-            onPartError("The preview cannot use the screen: ${e.message}")
+            onPartError(CAMERA, "The preview cannot use the screen: ${e.message}")
         }
     }
 
     /**
      * Starts a recording, with [deviceRotation], how far the phone is turned clockwise from upright.
-     * False when it cannot.
+     * Gives its folder, or null when it cannot.
      */
-    fun record(deviceRotation: Int): Boolean {
-        if (!streaming || closing || recorder != null) return false
-        val start = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
+    fun record(deviceRotation: Int): File? {
+        if (!streaming || closing || recorder != null) return null
+        val start = stamp()
         val folder = File(root(context), "soak-$start")
         try {
             check(folder.mkdirs()) { "the folder $folder cannot be made" }
@@ -151,12 +151,12 @@ class CaptureEngine(
                 )
         } catch (e: Exception) {
             listener.onRecordingError("The recording does not start: ${e.message}")
-            return false
+            return null
         }
         gl.measuring = true
         encoder.requestKeyframe()
         Trace.i("${mode.label}: recording into $folder")
-        return true
+        return folder
     }
 
     /** Stops the recording; `onFinished` follows when its files are closed. */
@@ -242,17 +242,17 @@ class CaptureEngine(
         val verdict = watch.verdict(nowNs)
         if (verdict != null) {
             this.watch = null
-            return onPartError(verdict)
+            return onPartError(CAMERA, verdict)
         }
         main.postDelayed({ watchStreams(tick + 1) }, 1000)
     }
 
-    private fun onPartError(message: String) {
+    private fun onPartError(where: String, message: String) {
         Trace.i("${mode.label}: error: $message")
         main.post {
             if (!closing) {
                 recorder?.abort(message)
-                listener.onError(message)
+                listener.onError(where, message)
             }
         }
     }
@@ -296,7 +296,7 @@ class CaptureEngine(
             recorder?.note(description) ?: Trace.i("${mode.label}: $description")
         }
 
-        override fun onCameraError(message: String) = onPartError(message)
+        override fun onCameraError(message: String) = onPartError(CAMERA, message)
 
         override fun onClosed() {
             // Both wait until the codec and the screen's surface are free: the next engine, which may
@@ -334,6 +334,8 @@ class CaptureEngine(
     }
 
     companion object {
+        private const val CAMERA = "camera"
+        private const val ENCODER = "encoder"
         private const val HEADROOM_EVERY_S = 5
         private const val RATES_EVERY_S = 10
 
@@ -341,6 +343,9 @@ class CaptureEngine(
         private const val SILENCE_NS = 3_000_000_000L
 
         val BUILD = AppBuild(BuildConfig.VERSION_NAME, BuildConfig.COMMIT)
+
+        /** The moment, as a folder or a file is named after its start: `20261231-101500`. */
+        fun stamp(): String = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
 
         /** Where the recordings go: the app's own folder, which `adb pull` reads and no permission guards. */
         fun root(context: Context): File = File(context.getExternalFilesDir(null) ?: context.filesDir, "soaks")

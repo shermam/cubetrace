@@ -1,7 +1,9 @@
 name: Android
 
-# The native camera (android/, docs/PLAN.md N1): its JVM tests and the debug APK, an artifact of the
-# run. The APK is signed with the runner's own debug key, a new one each run (android/README.md).
+# The native camera (android/, docs/PLAN.md N1, N2a): its JVM tests and the debug APK, an artifact of the
+# run. The project's signing key and its Firebase config are repository secrets (docs/USER-ACTIONS.md):
+# with them a build installs over the one before and has an account; a run without them (a fork's) builds
+# too, signed with the runner's own debug key, a new one each run, and without an account.
 on:
   push:
     paths:
@@ -31,6 +33,22 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+
+      - name: The project's signing key and the Firebase config (repository secrets; a fork has none)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p keystore && printf '%s' "$KEYSTORE_B64" | base64 -d > keystore/debug.keystore
+          else
+            echo "::notice::ANDROID_DEBUG_KEYSTORE_B64 is not set: the APK is signed with the runner's own debug key"
+          fi
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          else
+            echo "::notice::GOOGLE_SERVICES_JSON is not set: the app is built without an account"
+          fi
 
       # The runner has the Android SDK with its licenses accepted; Gradle adds the platform it lacks.
       - run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --console=plain
