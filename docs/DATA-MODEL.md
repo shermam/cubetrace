@@ -1007,6 +1007,11 @@ The functions (`functions/README.md`) keep two fields through the Admin SDK, pas
 - The objects are `users/{uid}/sessions/{id}/attempts/{index}/<path>`, and
   `users/{uid}/sessions/{id}/session.json` for the session's file, in the bucket of the configuration
   (`bucket/README.md`).
+- Beside `sessions/`, `users/{uid}/diagnostics/{installation}/{recording}/<name>` holds the small files
+  of the native camera app's recordings (N2a: `signDiagnosticUpload`, `docs/DIAGNOSTICS.md`): CSVs,
+  logs and frames files of soaks, never a video. They are evidence, not the dataset: no record of
+  this document names them, no reader of the dataset looks there, and deleting them loses no attempt.
+  Their signatures count in the same `quota`.
 
 ### The upload queue on the device: `uploads.json` (T3.3)
 
@@ -1095,7 +1100,12 @@ coordinator's round report reads as the evidence of the manual rounds and the QA
 (`host.platform`) and whether the app ran installed (display mode `standalone`), and since T5.6
 `installation`, the first eight characters of the device's installation id (8 lowercase hex digits;
 never the whole id), which tells two devices of one label apart, and `model`, the device's model
-where its browser gives it (at most 100 characters); absent from the events written before. `data` holds the
+where its browser gives it (at most 100 characters); absent from the events written before. The
+native camera app (N2a, `android/`) writes the same documents: its `device` is `{"label": "moto g60",
+"platform": "Android", "installed": true, "installation": "0a1b2c3d", "model": "motorola moto g60"}`,
+the label the phone's name (its model by default) and the installation the first eight digits of an id
+the app made for itself, so that the app and Chrome on one phone are two devices; it writes neither
+`session` nor `attempt`. `data` holds the
 event's facts, by name (`docs/DIAGNOSTICS.md` names each kind's): at most 32, each a text of at most
 500 characters, a number, a boolean or null, or a map of those (one level of nesting at most).
 Never a MAC address, an email, a file's contents, a user agent or another account's uid: the
@@ -1111,7 +1121,9 @@ wait in memory (the last 500) for a sign-in during the page's life, and are gone
 nothing of them is kept on the device but the day's count, for the cap of 5,000 events a device
 writes in a local day (`localStorage` `cubetrace.diagnostics`), past which only the `error.*` kinds
 go. A write the server refuses is said once in the console (`cubetrace: diagnostics: …`) and
-dropped: the diagnostics never record themselves.
+dropped: the diagnostics never record themselves. The native app holds its events to the same shapes
+with a builder of its own (`CloudEvent.kt` in `android/`) and writes them by the same rhythm, with a cap
+of its own of 5,000 a day and no switch: signed in, it writes them.
 
 **Reading.** The QA view reads the account's 500 newest events (`orderBy('tsMs', 'desc')`, a
 single-field index, which Firestore keeps by itself); the round report reads every account's events

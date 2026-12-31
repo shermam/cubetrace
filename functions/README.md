@@ -2,14 +2,15 @@
 
 The Firebase project's functions (`cubetrace-cacd9`, region `us-central1`): `signUpload` and
 `confirmUpload`, the server's half of the upload queue (`docs/PLAN.md` T3.2 and T3.3,
-`docs/ARCHITECTURE.md` "Uploads"). TypeScript compiled to ES modules for Node 22, firebase-functions 7
+`docs/ARCHITECTURE.md` "Uploads"), and `signDiagnosticUpload`, the native camera app's small files
+(N2a). TypeScript compiled to ES modules for Node 22, firebase-functions 7
 (`onCall`), the Admin SDK for Firestore, and the bucket of the configuration: Google Cloud Storage or
 Cloudflare R2 (`bucket/README.md`). Deployed on their own (Cloud Build installs this
 `package.json` from npm), so they import no workspace package.
 
 ## The API
 
-Two callable functions, for a signed-in account (App Check is not enforced yet). In the app:
+Three callable functions, for a signed-in account (App Check is not enforced yet). In the app:
 `httpsCallable(getFunctions(app, 'us-central1'), 'signUpload')`.
 
 ### `signUpload`
@@ -56,6 +57,28 @@ that size (`not-found` when it is not there, `failed-precondition` when its size
 each file's `doneMs` (the server's clock; one already set stays), and `upload.state = 'done'` once
 every file of `upload.files` has one. Calling it again changes nothing.
 
+### `signDiagnosticUpload`
+
+```ts
+signDiagnosticUpload({ folder, files: [{ name, bytes, contentType }] })
+  → [{ name, url, headers, expiresAt }]
+```
+
+For the native camera app (`android/README.md`, "What leaves the phone"): the small files of a
+recording, into the account's own diagnostics folder, `users/{uid}/diagnostics/{folder}/{name}`. No
+session or attempt is involved, and no record names these files.
+
+- `folder` is `<installation>/<recording>`: the first eight hex digits of the phone's installation
+  id, lowercase, then the recording's folder as the phone names it, `soak-<yyyyMMdd-HHmmss>`, or
+  `app-<yyyyMMdd-HHmmss>` for the app's log sent without a recording.
+- `files`: 1 to 64, each a plain name (no path) in `.csv` (`text/csv`), `.txt` or `.log`
+  (`text/plain`) or `.json` (`application/json`), of 1 byte to 32 MB. A video is refused by its name.
+- The answer is used as `signUpload`'s is: `PUT` each file with exactly its `headers` within 15
+  minutes. The bytes and the files count in the same quota of the day, so one cap governs the account,
+  whichever app it uses.
+- There is no confirmation: nothing in Firestore waits for these files, the bucket's listing says what
+  came, and the phone says what it sent (`diagnostics.sent`, `docs/DIAGNOSTICS.md`).
+
 ### Errors and logs
 
 `HttpsError` codes: `unauthenticated` (signed out), `invalid-argument` (the request; the message
@@ -64,7 +87,8 @@ account's session or attempt), `resource-exhausted` (the quota), `failed-precond
 signed, of another size, or signed again meanwhile), `internal` (anything else, such as a bucket that
 cannot sign: the cause is in the function's log, nothing was recorded or counted). Every call is one
 structured entry in Cloud Logging: `signUpload: signed` (the account, the attempt, the provider, the
-files, the bytes, the quota after), `confirmUpload: confirmed`, `…: refused` with the `code` and the
+files, the bytes, the quota after), `confirmUpload: confirmed`, `signDiagnosticUpload: signed` (the
+folder in place of the attempt), `…: refused` with the `code` and the
 `reason`, `…: failed` with the `error`.
 
 ## Configuration
@@ -87,7 +111,7 @@ end-to-end suite's bucket (below, "The local bucket") and which deploys neither 
 Secrets, with `BUCKET_PROVIDER=r2` only: `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, an R2 API
 token's keys, in Secret Manager (`npm run firebase -- functions:secrets:set R2_ACCESS_KEY_ID --project
 cubetrace-cacd9`). The CLI finds the functions by loading their code with the values of `.env`, so the
-secrets are declared, and bound to both functions, only when it says `r2`: a declared secret must
+secrets are declared, and bound to every function, only when it says `r2`: a declared secret must
 exist in Secret Manager for a deploy to go through, and a function must not hold secrets it does not
 use. The emulator reads them from `functions/.secret.local` (gitignored).
 
@@ -98,7 +122,7 @@ use. The emulator reads them from `functions/.secret.local` (gitignored).
 - `npm run lint` type-checks and lints `functions/` with the rest of the repository.
 - `npm run test:functions`: the build, then `functions/src/*.test.ts` against the Firestore emulator
   (`firebase emulators:exec --only firestore`, project `demo-cubetrace`, Java 21 or later): the
-  requests, the quota, the two functions with the Admin SDK and a fake bucket, both signers checked
+  requests, the quota, the three functions with the Admin SDK and a fake bucket, both signers checked
   against their signature schemes with made-up keys, the local bucket and its refusal outside the
   Functions emulator, and what a deploy finds in the built code (the functions, the parameters, the
   secrets for each provider).

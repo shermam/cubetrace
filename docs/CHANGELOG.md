@@ -12,6 +12,11 @@ versions follow [Semantic Versioning](https://semver.org/).
   camera's lag applied, with one transport under it: play and pause (Space), a bar, a step of a frame
   (`,` and `.`), 0.25×, 0.5× and 1×, and whose sound is heard. The moves and the 3D cube follow the same
   clock. A double click on a tile shows it on the whole screen.
+- The native camera app signs in to the account and sends its evidence by itself (N2a; `android/README.md`,
+  "What leaves the phone, and what never does"): diagnostics events beside the web app's, and each
+  recording's report, CSV, frames files and log into the account's folder of the bucket, through the new
+  function `signDiagnosticUpload` and under the same daily quota. The videos stay on the phone. The round
+  report lists the app's recordings with their verdicts.
 
 ### Changed
 
@@ -19,6 +24,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   size, frame rate and marks ("late", in the cloud) are on its tile. The laptop's sound is on when the
   viewer opens (it started muted). The 3D cube's view and mirror are kept for the first tile's camera.
 - The Timer page's keys do nothing while the clip viewer is open, wherever the focus is.
+- One key signs every debug build of the native app, in CI and on the owner's machine (N2a), so that a build
+  installs over the one before. The first one needs an uninstall, which deletes the recordings on the phone.
 
 ## 0.5.0 — 2026-10-15
 

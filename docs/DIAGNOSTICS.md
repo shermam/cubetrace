@@ -163,6 +163,46 @@ know it (a camera without a frame rate, a cube without a production date).
 | `controls.drift` | The watchdog of the open camera's modes (T5.2, `docs/RTC.md` §11) saw a control the camera changed by itself, for two readings in a row (2 s apart), and did what "Keep the camera's modes" asks: set it back, gave it up after three re-applications within a minute, or left it (the setting off); once per drift, outcome and baseline. Since T5.2a a control is held to the camera's own reading of it once the app applied its group (a manual exposure the Moto g60 calls `none`, a focus distance it reads as its reciprocal, are no drift), and a mode drifts only when it changes in kind (automatic or not). The device whose camera it is: a phone (its own camera device's), or the host for its own camera. | `camera` (the camera's own label: `phone-rear`, `laptop`), `role` (`camera-device`, `host`), `deviceLabel` (the browser's name of the camera), `drift` (each control with what it was held to and what the camera says: `{focusMode: 'continuous → manual'}`; an event's facts nest one level only), `controls` (their names, as one text), `reapplied`, `gaveUp`, `keep` (the setting, as it was), `baseline` (T5.2a: how what it was held to was taken, `reading`, the camera's reading after the app applied the group, or `applied`, the mode the group opened in, nothing applied to it since; absent before T5.2a) |
 | `error.app` | What the app says in the console as `cubetrace: …` (a record that could not be saved, the index refusing a write, a cube's write refused, the camera refused, the recording stopped, the uploads not starting, a gyro file not written, the account's record not saved, the cube's state not reset, the clip viewer's choices not read or saved). | `where` (`store`, `index`, `cubes`, `camera`, `recording`, `uploads`, `gyro`, `account`, `cube`, `viewer`), `message`, `label` (the camera) |
 
+## The native app's evidence
+
+The native camera app (`android/`, N2a) keeps the same log in the same place, so that a round of it is
+read without a cable: the events here, and each recording's small files in the bucket. Its builder is
+`core/CloudEvent.kt`, which holds the bounds and scrubs the texts as `cloudEvent` does, and its writer
+`Diagnostics.kt`, which writes as the web app's does: a batch 5 s after its first event, at 20, and at once
+while the app is in the background; the last 500 in memory while signed out; Firestore's own cache while
+offline. A device writes at most 5,000 a local day and then only the `error.*` kinds: a day of eight hours of
+recording is under 600. Its `device` says `Android` and `installed`, as Chrome's installed app does on the
+same phone, under an installation of its own.
+
+| Kind | When | `data` |
+|---|---|---|
+| `app.start` | The process started. | `previousVersion`, `previousCommit`, `updated`, `firstStart` (as the web app's), `sdk` (Android's API level: what tells the native app from Chrome's), `modes` (what the camera lists, sizes with their ranges of frame rates, as one text), `realtimeTimestamps` (the sensor's times are on the phone's clock) |
+| `account.signin` | A sign-in ended, or the account was there at the start. | `outcome` (`ok`, `resumed`, `failed`), `code` (failed: Credential Manager's type or Firebase's code; a sheet closed by the person is `failed` too, with no `error.app`) |
+| `account.signout` | Sign out, written before the account goes. | – |
+| `camera.on` | The camera streams. | `mode` (`1080p120`), `width`, `height`, `fps`, `encoder` (as the log has it), `batch` (the frames of a high-speed burst; 1 in a normal session) |
+| `camera.off` | It closed after having streamed. | `why` (`background`; `mode`, `encoder`: opened again with another; `error`; `system`: closed without the app's asking) |
+| `recording.started` | Record. | `camera` (`phone-rear`), `segment` (`soak`), `codec` (`HEVC`, `H.264`), `bitrate`, `width`, `height`, `fps`, `folder` |
+| `recording.minute` | Each minute of a recording, and at its end the minute it ended in, from the CSV's rows of those seconds. | `minute` (from 1), `seconds` (60, fewer in the last), `fps` (the sensor's, the mean), `dropped`, `droppedShare`, `queueMax`, `latencyP50Ms` and `latencyP95Ms` (from the sensor's timestamp to the encoder's output: the medians of the seconds' medians and 95th percentiles), `thermal` (the worst status, by name), `batteryPercent` (at its end), `batteryCelsius` (the highest), `light` (`ok`, or `short`: the exposure at its limit with a high ISO for most of it), `exposureMs`, `iso`, `focusDioptres`, `readBackMs` (medians), `segments` (files closed so far), `lock` (as `recording.lock`'s `stage`, or a step on the way to one) |
+| `recording.stopped` | Its files are closed. | `why` (`person`, `background`, `error`), `seconds`, `frames`, `dropped`, `verdict` (the worst of the checks: `PASS`, `CHECK`, `FAIL`), `checks` (each check of the report with its verdict, as one text; a recording under 30 minutes is a `CHECK` for its duration), `files` and `bytes` (of its folder, the videos too), `folder` |
+| `recording.lock` | Lock found how far the camera obeys, or Unlock; recording or not. | `stage` (`manual`, `held`, `not-held`, `unlocked`) |
+| `diagnostics.sent` | A folder's small files are all in the bucket. | `folder`, `files`, `bytes`, `ms`, `tries` (of this sending: one held by a recording or by the network goes on as another) |
+| `diagnostics.failed` | A folder was given up until the next occasion, after three tries in a row in vain, or at once at a refusal (the quota). A failure in the report. | `folder`, `reason`, `files` (still to send), `tries` |
+| `error.app` | What the app's log has as an error. | `where` (`camera`, `encoder`, `recorder`, `signin`, `diagnostics`), `message` |
+
+**The files.** When a recording ends, the phone sends its report and log, its CSV, its frames files and the
+app's own log so far to `users/<uid>/diagnostics/<installation>/<folder>/`, `<folder>` being the events'
+`folder`; a log sent with "Send diagnostics" is under `app-<start>`. The videos are never there. The
+coordinator, with the credentials of the round report, lists them and copies a folder:
+
+```
+gcloud storage ls -r gs://cubetrace-data/users/<uid>/diagnostics/
+gcloud storage cp -r gs://cubetrace-data/users/<uid>/diagnostics/<installation>/<folder> .
+```
+
+The round report has the phone as a device of its own, with its kinds counted and, under them, its last five
+recordings with their verdicts and whether their files came. Its events tick no item of the checklists below,
+which are the web app's: its start would pass for Chrome's app installed, and a soak for a camera of the rig.
+
 ## The checklists, read from the events
 
 The items of `docs/MANUAL-TESTS.md` (rounds 1 to 3, the items after T3.7, T4.1, T4.2 and T4.3, the desk rig's after T4, the items after T5.1, T5.2, T5.2a, T5.3, T5.5 and T5.6, and the whole rig's after T5), each with the kinds
@@ -577,7 +617,8 @@ GOOGLE_APPLICATION_CREDENTIALS=/path/to/key.json npm run round-report -- --days 
 account's `users/{uid}/events` of the last `--days` (7 by default; `--limit`, 20,000 per account;
 `--uid`, one account) with the Admin SDK, past the rules, and prints Markdown: the events per device
 (a device is its label and, since T5.6, its installation, so that two phones of one name are two
-sections, each with its model; its facts name such devices with their installations)
+sections, each with its model; its facts name such devices with their installations; the native
+camera app has its last recordings under its own)
 and UTC day (attempts, clips, uploads done, failures, every kind's count), the checklists above
 with ✅ ⬜ ❗ and the facts (the builds, the counts, the values measured), and the last 20 failures.
 The key's path comes from `GOOGLE_APPLICATION_CREDENTIALS` alone, read by the Admin SDK; nothing
