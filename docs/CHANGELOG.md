@@ -16,10 +16,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 - The solve clips of a native camera get their lag from their own motion (`motionLagMs`) although the sync check
   found no motion peak to anchor it with, as most checks do not (N4; `docs/DATA-MODEL.md` §7).
 
-### Changed
+### Fixed
 
-- The native camera no longer reads or writes its storage while holding the lock of its ring of frames, for which
-  the encoder's callback could wait (N4; `android/README.md`, "The frames lost while paired").
+- A native camera of the rig lost frames, up to 108 at once, when the phone's storage stopped for a second: the
+  encoder's callback waited for a lock held during the writes. The ring of frames now touches its files under no lock
+  (N4; `android/README.md`, "The frames lost while paired").
 
 ## 0.6.0 — 2026-12-31
 

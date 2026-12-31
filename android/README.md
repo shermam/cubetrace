@@ -251,26 +251,31 @@ sensor to output, the more room.
 
 ### The frames lost while paired
 
-In the first session with two phones (2026-12-31, by daylight) one of them lost 204 frames in two minutes, its
-encoder's queue at 103 and 153 frames where 10 to 12 is usual: an encoder that gave nothing for about a second. The
-other lost 8, one burst of the camera's, in the same two minutes. What is known of it:
+In the first session with two phones (2026-12-31, by daylight) one of them lost 208 frames in 96 minutes, all in
+minutes 4, 13 and 14, its encoder's queue at up to 153 frames where 10 to 12 is usual. **The storage did it, through a
+lock of the app's.** Its CSV has a write into the ring that took long in each second where the queue grew:
 
-- **Not the clips' copying and sending by themselves.** The first phone's next hour and a quarter had more than twenty
-  minutes with as many clips cut and sent, and none with a frame lost or a queue over 12. On the second, over 68
-  minutes, the seconds with a cut and a transfer at once had the latency of the idle ones (p95 84 and 85 ms from the
-  sensor to the output), and no transfer alone lost a frame.
-- **The second phone's burst was lost as a cut began while another clip was being sent**: in that second the latency
-  went to 190 ms and the longest write was 30 ms, so the writes into the ring did not stall. Its slowest writes, up to
-  108 ms, cost no frame.
-- **A path in the app that could stop the encoder**, found by reading, and closed since (N4): the ring wrote, read,
-  made and deleted its files under the lock of its index; the thread that times the frames waited for that lock while
-  it held the recorder's; and the encoder's callback, which must give each buffer back before the encoder goes on, waits
-  for the recorder's. A storage that took a second would have stopped the encoder for as long. The storage is now
-  touched under no lock.
+| Second | `writeMaxMs` | `queueMax`, then and the second after | `readBacks` (30 usual) | Frames lost |
+|---|---|---|---|---|
+| 220 | 720 | 53, 35 | 17 | 4 |
+| 723 | 1,393 | 63, 103 | 2 | 56 |
+| 775 | 1,411 | 87, 86 | 3 | 40 |
+| 796 | 1,661 | 69, 153 | 2 | 108 |
 
-Whether that path was the first phone's second is for its CSV to say (its recording had not ended when this was
-written): a `writeMaxMs` near a second beside the queue of 153 says yes; a small one says that the encoder or the camera
-stopped by itself, and that this change does not help.
+The flash stopped taking writes for up to 1.7 s, seconds after or while the clips' tens of megabytes were copied. That
+alone should cost nothing, for the frames wait in memory. But the ring wrote under the lock of its index; the thread that
+times the frames waited for that lock while it held the recorder's; and for the recorder's waited the encoder's callback,
+which gives the encoder its buffers back, and the preview's thread, whose pictures stopped in the same seconds. So the
+encoder stopped, and the camera, out of buffers, skipped bursts. Since the timing runs once a second, a stall of over a
+second always met it and a shorter one only sometimes: writes of 393, 398 and 549 ms cost nothing.
+
+Since N4 no thread touches the storage under the ring's lock (`SampleRing`, and its test with a storage that does not
+answer), so a write that waits holds up only the thread that writes. In the CSV a long `writeMaxMs` beside a `queueMax` of
+10 is then as it should be.
+
+It was not the clips' copying and sending as such: their seconds had the latency of the idle ones on both phones. The
+other phone's single loss, a burst of 8 as a cut began while another clip was being sent, is another matter: 190 ms from
+the sensor to the output in that second and no write over 30 ms, so the phone was slow for a moment.
 
 ## The CSV
 
@@ -293,7 +298,7 @@ Empty cells were not measured in that second.
 | `focusDioptres`, `exposureMs`, `iso` | the second's last measured result: the lens (1 / metres), the exposure, the sensitivity |
 | `afState` | Camera2's number: 0 inactive (also with the autofocus off), 1 scanning, 2 focused, 6 not focused, 4 held in focus, 5 held out of focus |
 | `aeLocked` | 1 when the device says its exposure is locked, whatever was asked |
-| `writeMaxMs` | the longest from a frame out of the encoder to its write into the file: the storage and the app, which hold no camera buffer |
+| `writeMaxMs` | the longest from a frame out of the encoder to its write into the file: the storage and the app, which hold no camera buffer (until N4 they could: "The frames lost while paired") |
 
 **The two latencies.** The camera writes straight into the encoder's surface, so the moment a frame
 enters the encoder cannot be seen. The time from the sensor's timestamp includes the exposure and the
