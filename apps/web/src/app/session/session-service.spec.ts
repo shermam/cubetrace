@@ -28,6 +28,7 @@ import {
   SYNC_GRACE_MS,
   SYNC_SETTLE_MS,
   UNKNOWN_CUBE,
+  withCameraLag,
   type AttemptMilestone,
 } from './session-service';
 import { SessionChanges } from './session-changes';
@@ -1482,6 +1483,40 @@ describe('SessionService', () => {
       expect(await s.service.attachClip(attempt, clip('solve', 22))).toBe('saved');
       stored = await s.store.exportSession(session);
       expect(stored.attempts[0].video[1]).toMatchObject({ bytes: 22, syncResidualMs: 38 });
+    });
+
+    it("gives a native camera's solve clip its lag though its check found no motion peak, and no other camera's (N4)", () => {
+      const check = { ...SYNC, motionPeakAtCheckMs: null };
+      const phone = (label: string, platform: string): CameraInfo => ({
+        ...camera('camera2 0, facing back'),
+        label,
+        local: false,
+        remote: { label: 'moto g(60)', platform, model: null },
+      });
+      const session = {
+        ...testSession(SESSION_A),
+        cameras: [phone('phone-rear', 'android-native'), phone('phone-rear-2', 'Android')],
+      };
+      session.clock = {
+        ...session.clock,
+        cameras: { 'phone-rear': { ...check, offsetMs: -30 }, 'phone-rear-2': check },
+      };
+      const solve = (label: string): VideoClip => ({
+        ...clip('solve', 20),
+        camera: label,
+        captureLatencyMs: { p50: 18.6, p95: 32.1, basis: 'capture-time' },
+        motionPeakMs: 1.9,
+        motionSpreadMs: 55,
+        motionLagMs: null,
+      });
+      expect(withCameraLag(solve('phone-rear'), session)).toMatchObject({
+        syncResidualMs: -30,
+        motionLagMs: -28.1,
+      });
+      expect(withCameraLag(solve('phone-rear-2'), session).motionLagMs).toBeNull();
+      expect(
+        withCameraLag({ ...solve('phone-rear'), motionPeakMs: null }, session).motionLagMs,
+      ).toBeNull();
     });
 
     it('creates a session with the audio setting', async () => {

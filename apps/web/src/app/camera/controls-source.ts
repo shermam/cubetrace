@@ -39,6 +39,11 @@ export interface ControlsSource {
   readonly error: Signal<string | null>;
   /** Sets one control: a mode alone switches its group, a value switches its group to manual. */
   set(name: ControlName, value: ControlValue): Promise<void>;
+  /**
+   * Opens the camera again in the capture mode `id`, one of `controls().modes` (N4); absent where no
+   * camera offers any (this device's own).
+   */
+  setCaptureMode?(id: string): Promise<void>;
   /** Reset to auto: every control automatic again, the kept ones forgotten. */
   reset(): Promise<void>;
   /**

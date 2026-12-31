@@ -507,6 +507,9 @@ describe('what the watchdog holds the camera to', () => {
     });
     const none = controlsOf({}, {});
     expect(expectedValues({ ...OPENING, zoom: 2 }, none)).toEqual({});
+    // Never a capture mode (N4): the one the camera is in is the truth.
+    const modes = [{ id: '720p240', width: 1280, height: 720, fps: 240 }];
+    expect(expectedValues({ ...OPENING, mode: '720p240' }, { ...REAR, modes })).toEqual(OPENING);
   });
 
   it('takes a mode as it is, a single-shot that holds as manual, and a number within the camera’s rounding', () => {

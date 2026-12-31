@@ -1423,7 +1423,7 @@ function entryOf(camera: RemoteCamera): RemoteCameraEntry {
  * The phone's last report as the `rtc.clock` event carries it (T5.1, docs/DIAGNOSTICS.md): its frame
  * rate and sharpness (to a tenth), whether that is soft by this host's threshold, whether it records,
  * its battery (an event's facts nest one level only: the level, to a hundredth, and the charging side
- * by side), the frame rate's thermal hint, the Compute Pressure state and its source, and how old the
+ * by side), the thermal hint and the battery's temperature, the Compute Pressure state and its source, and how old the
  * report is; null before the first.
  */
 export function reportFacts(
@@ -1443,6 +1443,8 @@ export function reportFacts(
     batteryLevel: report.battery === null ? null : round2(report.battery.level),
     batteryCharging: report.battery?.charging ?? null,
     thermal: report.thermal,
+    // N4: to a tenth, null from a browser.
+    batteryCelsius: report.batteryCelsius === null ? null : round1(report.batteryCelsius),
     pressure: report.pressure,
     pressureSource: report.pressureSource,
     // T5.3: its capture latency, to a tenth (null from a phone's build before it).

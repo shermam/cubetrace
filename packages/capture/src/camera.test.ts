@@ -400,6 +400,12 @@ describe('control values', () => {
     expect(isControlValue('focusMode', 'auto')).toBe(false);
     expect(isControlValue('zoom', Number.NaN)).toBe(false);
     expect(isControlValue('torch', 1)).toBe(false);
+    // The id of a capture mode (N4): a text of 32 characters at most, whatever the camera calls it.
+    expect(isControlValue('mode', '720p240')).toBe(true);
+    expect(isControlValue('mode', 'm'.repeat(32))).toBe(true);
+    expect(isControlValue('mode', 'm'.repeat(33))).toBe(false);
+    expect(isControlValue('mode', '')).toBe(false);
+    expect(isControlValue('mode', 240)).toBe(false);
   });
 });
 

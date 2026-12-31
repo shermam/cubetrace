@@ -91,6 +91,9 @@ export class CameraDeviceControls {
     if ('reset' in message) {
       await this.camera.resetControls();
     } else {
+      if (message.values.mode !== undefined) {
+        refusals.push("A phone's browser has no capture modes to choose from.");
+      }
       for (const name of CONTROL_NAMES) {
         const value = message.values[name];
         if (value !== undefined) {

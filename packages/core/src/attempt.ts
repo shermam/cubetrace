@@ -217,7 +217,8 @@ export interface VideoClip {
   /**
    * The camera's lag behind the cube from this clip's own moves (T5.3): its check's `offsetMs` plus
    * how far `motionPeakMs` moved from where the check's motion peaked (`motionPeakAtCheckMs` of
-   * session.json's `clock.cameras`); null without a peak, or without a check that measured its own.
+   * session.json's `clock.cameras`); null without a peak, or without a check that measured its own,
+   * but for the clips whose frames the sensor timed, where 0 stands for the check's (N4).
    * Absent from the files written before T5.3.
    */
   motionLagMs?: number | null;

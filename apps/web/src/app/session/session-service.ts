@@ -12,6 +12,7 @@ import {
   AttemptMachine,
   CubeClockFit,
   anchoredMotionLag,
+  sensorTimed,
   GYRO_FILE,
   GYRO_LEAD_MS,
   GYRO_TAIL_MS,
@@ -260,7 +261,7 @@ interface Current {
  * Since T5.3 a solve clip whose motion peaked around its moves (`motionPeakMs`) also gets its
  * camera's lag from them (`motionLagMs`, core's `anchoredMotionLag`: the check's `offsetMs` plus how
  * far the peak moved from the check's own), unless it has one; null without a check that kept its
- * peak. The recording's `clip.saved` event and the Timer page's line read the clip so.
+ * peak, but for a native camera's clip, whose frames its sensor timed (N4, core's `sensorTimed`). The recording's `clip.saved` event and the Timer page's line read the clip so.
  */
 export function withCameraLag(clip: VideoClip, session: SessionRecord | null): VideoClip {
   if (session === null) {
@@ -273,7 +274,14 @@ export function withCameraLag(clip: VideoClip, session: SessionRecord | null): V
   const residual = clip.syncResidualMs ?? sync.offsetMs;
   const motionLag =
     clip.motionLagMs === undefined || clip.motionLagMs === null
-      ? anchoredMotionLag(clip.motionPeakMs, sync)
+      ? anchoredMotionLag(
+          clip.motionPeakMs,
+          sync,
+          sensorTimed(
+            clip,
+            session.cameras.find((camera) => camera.label === clip.camera),
+          ),
+        )
       : clip.motionLagMs;
   if (residual === clip.syncResidualMs && motionLag === (clip.motionLagMs ?? null)) {
     return clip;

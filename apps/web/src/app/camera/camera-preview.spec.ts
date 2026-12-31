@@ -406,6 +406,7 @@ describe('CameraPreview', () => {
           sharpness: 8,
           battery: { level: 0.5, charging: false },
           thermal: 'ok',
+          batteryCelsius: null,
           pressure: 'fair',
           pressureSource: 'cpu',
           pendingClips: 0,

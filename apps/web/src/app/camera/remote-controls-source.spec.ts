@@ -14,6 +14,7 @@ import {
   NO_ANSWER_TEXT,
   RemoteControlsSource,
   SET_CONTROLS_TIMEOUT_MS,
+  SET_MODE_TIMEOUT_MS,
   driftReset,
   type RemoteControlsOutcome,
 } from './remote-controls-source';
@@ -191,6 +192,72 @@ describe('RemoteControlsSource', () => {
     expect(source.state()).toBe('waiting');
     answer();
     expect(source.state()).toBe('ready');
+  });
+
+  describe('the capture mode (N4)', () => {
+    const CONTROLS = {
+      ...REPORT.controls,
+      modes: [
+        { id: '1080p120', width: 1920, height: 1080, fps: 120 },
+        { id: '720p240', width: 1280, height: 720, fps: 240 },
+      ],
+    };
+    const inMode = (mode: string): Partial<ControlsReport> => ({
+      controls: CONTROLS,
+      values: { ...REPORT.values, mode },
+    });
+
+    it('is answered by the controls that say it, after the camera closed and opened again', async () => {
+      answer(inMode('1080p120'));
+      expect(source.controls()?.modes).toHaveLength(2);
+      const done = source.setCaptureMode('720p240');
+      deliver();
+      expect(received).toEqual([{ type: 'set-controls', values: { mode: '720p240' } }]);
+      // A report from before the switch is no answer to it.
+      answer(inMode('1080p120'));
+      expect(source.busy()).toBe(true);
+      // The camera is closed: the panel stays as it was, waiting.
+      source.cameraChanged(false);
+      expect(source.state()).toBe('ready');
+      expect(source.controls()?.modes).toHaveLength(2);
+      timers.advance(SET_CONTROLS_TIMEOUT_MS);
+      expect(source.busy(), 'a camera takes longer to open than a control to set').toBe(true);
+      source.cameraChanged(true);
+      answer(inMode('720p240'));
+      await done;
+      expect(source.busy()).toBe(false);
+      expect(source.error()).toBeNull();
+      expect(source.values().mode).toBe('720p240');
+      expect(outcomes.map((o) => [o.set, o.outcome])).toEqual([[['mode'], 'ok']]);
+    });
+
+    it('is refused in the phone’s words, the mode staying as it was', async () => {
+      answer(inMode('1080p120'));
+      const done = source.setCaptureMode('480p30');
+      deliver();
+      phone.send({ type: 'controls-failed', message: 'The phone has no mode 480p30.' });
+      deliver();
+      await done;
+      expect(source.error()).toBe('The phone has no mode 480p30.');
+      expect(source.values().mode).toBe('1080p120');
+      expect(source.state()).toBe('ready');
+    });
+
+    it('is given up after 10 s, and the camera that did not come back is said to be off', async () => {
+      answer(inMode('1080p120'));
+      const done = source.setCaptureMode('720p240');
+      deliver();
+      source.cameraChanged(false);
+      timers.advance(SET_MODE_TIMEOUT_MS);
+      await done;
+      expect(source.error()).toBe(NO_ANSWER_TEXT);
+      expect(source.state()).toBe('no-camera');
+      expect(source.controls()).toBeNull();
+      // Back later, by itself.
+      source.cameraChanged(true);
+      answer(inMode('720p240'));
+      expect(source.state()).toBe('ready');
+    });
   });
 
   it('ends a change in flight when the connection does, and says when the phone is not connected', async () => {

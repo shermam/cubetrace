@@ -29,6 +29,7 @@ import {
   spreadLimitMs,
   type ClapperboardFrame,
 } from './clapperboard';
+import { PROFILE_PEAK_SPREADS, checkMotionPeak, motionProfile } from './motion-lag';
 
 const FOLDER = new URL('../../../fixtures/sync/', import.meta.url);
 
@@ -225,5 +226,38 @@ describe("the owner's sync checks on the MacBook's FaceTime camera (issue #38)",
     expect(Math.abs(first.offsetMs - 38)).toBeLessThanOrEqual(10);
     expect(Math.abs(second.offsetMs - 19)).toBeLessThanOrEqual(10);
     expect(Math.abs(first.offsetMs - second.offsetMs)).toBeLessThanOrEqual(25);
+  });
+
+  it('have no clear motion peak: a check’s turn moves the picture for half of the profile’s window, so that the profile’s spread is of the turn itself (N4)', () => {
+    // Why seven of the eight checks of 2026-12-31 kept no `motionPeakAtCheckMs`, at 30 fps and at 60, on
+    // the laptop and on the phones: not frames missing, but the shape of a slow single turn.
+    for (const { frames, moves } of [CHECK_1, CHECK_2]) {
+      const turns = singleTurns(moves);
+      const profile = motionProfile(
+        frames.map((frame) => ({ hostMs: frame.arrivalHostMs, changed: frame.changed })),
+        turns,
+      );
+      if (profile === null) {
+        throw new Error('No profile.');
+      }
+      const { values, baseline, spread } = profile;
+      const top = Math.max(...values);
+      const rise = top - baseline;
+      // The peak is there, near the turns, and far above the least change that counts …
+      expect(profile.moves).toBeGreaterThanOrEqual(9);
+      expect(profile.offsetsMs[values.indexOf(top)]).toBe(10);
+      expect(rise).toBeGreaterThan(100 * ENERGY_FLOOR);
+      // … but over a third of the bins stand above half of its rise, …
+      const wide = values.filter((value) => value > baseline + rise / 2).length;
+      expect(wide / values.length).toBeGreaterThan(1 / 4);
+      // … which makes the bins' spread, and three times that spread is more than the rise.
+      expect(rise / spread).toBeGreaterThan(2.4);
+      expect(rise / spread).toBeLessThan(PROFILE_PEAK_SPREADS);
+      expect(checkMotionPeak(frames, moves)).toBeNull();
+      console.log(
+        `motion around the check's turns: a rise of ${rise.toFixed(3)}, ${(rise / spread).toFixed(2)} spreads; ` +
+          `${String(wide)} of ${String(values.length)} bins above half of it`,
+      );
+    }
   });
 });

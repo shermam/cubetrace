@@ -32,6 +32,11 @@ class FakeSource implements ControlsSource {
     return Promise.resolve();
   }
 
+  setCaptureMode(id: string): Promise<void> {
+    this.calls.push(`mode ${id}`);
+    return Promise.resolve();
+  }
+
   reset(): Promise<void> {
     this.calls.push('reset');
     return Promise.resolve();
@@ -154,6 +159,41 @@ describe('CameraControls over a ControlsSource (T5.2)', () => {
     expect((element('control-focusMode') as HTMLSelectElement | null)?.value).toBe('continuous');
     expect(element('control-focusDistance-value')?.textContent.trim()).toBe('0.60');
     expect(element('control-focusDistance-reported')).toBeNull();
+  });
+
+  it("shows the capture modes of a camera that lists them, sends the one chosen, and shows the camera's own (N4)", async () => {
+    await render();
+    expect(element('control-mode'), 'a browser’s camera lists none').toBeNull();
+    source.controls.update((controls) =>
+      controls === null
+        ? null
+        : {
+            ...controls,
+            modes: [
+              { id: '1080p120', width: 1920, height: 1080, fps: 120 },
+              { id: '720p240', width: 1280, height: 720, fps: 240 },
+            ],
+          },
+    );
+    source.values.update((values) => ({ ...values, mode: '1080p120' }));
+    await update();
+    const select = element('control-mode') as HTMLSelectElement;
+    expect(Array.from(select.options, (option) => option.textContent.trim())).toEqual([
+      '1920 × 1080, 120 fps',
+      '1280 × 720, 240 fps',
+    ]);
+    expect(select.value).toBe('1080p120');
+    select.value = '720p240';
+    select.dispatchEvent(new Event('change'));
+    expect(source.calls).toEqual(['mode 720p240']);
+    // Not taken: the list says what the camera is in.
+    await update();
+    expect(select.value).toBe('1080p120');
+    source.values.update((values) => ({ ...values, mode: '720p240' }));
+    source.busy.set(true);
+    await update();
+    expect(select.value).toBe('720p240');
+    expect(select.disabled).toBe(true);
   });
 
   it('disables the controls while a change is in flight, says why one did not take, and what the camera changed by itself', async () => {

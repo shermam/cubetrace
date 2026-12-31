@@ -27,6 +27,7 @@ export type RemoteReport = Pick<
   | 'sharpness'
   | 'battery'
   | 'thermal'
+  | 'batteryCelsius'
   | 'pressure'
   | 'pressureSource'
   | 'pendingClips'
@@ -35,7 +36,7 @@ export type RemoteReport = Pick<
 
 /**
  * How a part reads: `ok` (green: the sharpness good), `warn` (amber: soft, a battery under 20% and
- * not charging, the frame rate dropped, fair pressure, reconnecting), `bad` (red: a battery under 10%
+ * not charging, the frame rate dropped, a hot phone, fair pressure, reconnecting), `bad` (red: a battery under 10%
  * and not charging, serious or critical pressure, not recording, no report, a mode the camera changed
  * by itself), `plain` (muted).
  */
@@ -49,6 +50,7 @@ export type StatusKey =
   | 'recording'
   | 'framing'
   | 'battery'
+  | 'temperature'
   | 'thermal'
   | 'pressure'
   | 'latency'
@@ -277,7 +279,23 @@ function reportParts(report: RemoteReport, threshold: number, form: StatusForm):
       ),
     );
   }
-  if (report.thermal === 'throttled') {
+  if (report.batteryCelsius !== null) {
+    // The native camera app's hint is of its heat, not of its frame rate (N4).
+    const hot = report.thermal === 'throttled';
+    const celsius = `${report.batteryCelsius.toFixed(1)} °C`;
+    parts.push(
+      part(
+        'temperature',
+        '',
+        hot ? `${celsius}: hot` : celsius,
+        hot ? 'warn' : 'plain',
+        hot ? celsius : null,
+        hot
+          ? "The phone's battery temperature. The phone is hot: its battery is at 45 °C or more, or Android says it is throttled. Take it off its charger, out of the sun or its case."
+          : "The phone's battery temperature.",
+      ),
+    );
+  } else if (report.thermal === 'throttled') {
     parts.push(
       part(
         'thermal',

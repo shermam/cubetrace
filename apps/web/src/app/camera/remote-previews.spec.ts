@@ -27,6 +27,7 @@ const REPORT: RemoteReport = {
   sharpness: 41.2,
   battery: { level: 0.83, charging: true },
   thermal: 'ok',
+  batteryCelsius: null,
   pressure: 'nominal',
   pressureSource: 'thermals',
   pendingClips: 0,

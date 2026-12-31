@@ -2,6 +2,7 @@ import { Component, computed, input, signal } from '@angular/core';
 import {
   hasControls,
   type CameraControls as Controls,
+  type CaptureModeOption,
   type ControlDrift,
   type ControlName,
   type ControlRange,
@@ -72,7 +73,8 @@ const FORMATS: Partial<Record<ControlName, (value: number) => string>> = {
  * a panel per camera in Camera settings since T5.5, and the phone's own Camera page), or a phone's
  * over the connection (the Cameras section's `RemoteControlsSource`); a change in flight disables the
  * controls (for a phone, until its answer, 3 s at most), a control the camera changed by itself is
- * said in red, and why a change did not take. A slider held or moved tells the source (`adjusting`), whose watchdog then waits.
+ * said in red, and why a change did not take. Since N4 a camera that lists capture modes (the native
+ * camera app's) has them first, a size and a frame rate each. A slider held or moved tells the source (`adjusting`), whose watchdog then waits.
  */
 @Component({
   selector: 'app-camera-controls',
@@ -90,6 +92,30 @@ const FORMATS: Partial<Record<ControlName, (value: number) => string>> = {
       }
       @if (source().error(); as error) {
         <p class="error" role="alert" data-testid="camera-controls-error">{{ error }}</p>
+      }
+      @if (captureModes(); as modes) {
+        <fieldset data-testid="camera-group-Capture">
+          <legend>Capture</legend>
+          <label class="row">
+            <span class="name">Mode</span>
+            <select
+              #captureSelect
+              data-testid="control-mode"
+              [disabled]="source().busy()"
+              (change)="setCaptureMode(captureSelect)"
+            >
+              @for (mode of modes; track mode.id) {
+                <option [value]="mode.id" [selected]="mode.id === source().values().mode">
+                  {{ modeText(mode) }}
+                </option>
+              }
+            </select>
+          </label>
+          <p class="muted">
+            A change opens the phone's camera again, in about two seconds: an attempt under way
+            keeps the longer part of its clip, and a lock is undone.
+          </p>
+        </fieldset>
       }
       @for (group of groups(); track group.title) {
         <fieldset [attr.data-testid]="'camera-group-' + group.title">
@@ -264,6 +290,11 @@ export class CameraControls {
   protected readonly groups = computed(() =>
     controlGroups(this.source().controls(), this.source().values(), this.source().applied()),
   );
+  /** The capture modes to choose from (N4, the native camera app's); null when there are none. */
+  protected readonly captureModes = computed(() => {
+    const modes = this.source().controls()?.modes ?? [];
+    return modes.length === 0 ? null : modes;
+  });
   /** Whether the torch is on; null when the camera has none. */
   protected readonly torch = computed(() =>
     this.source().controls()?.torch === true ? this.source().values().torch === true : null,
@@ -288,6 +319,19 @@ export class CameraControls {
 
   protected setMode(name: ControlName, mode: string): void {
     void this.source().set(name, mode as MeteringMode);
+  }
+
+  protected modeText(mode: CaptureModeOption): string {
+    return `${String(mode.width)} × ${String(mode.height)}, ${String(mode.fps)} fps`;
+  }
+
+  protected setCaptureMode(select: HTMLSelectElement): void {
+    void this.source()
+      .setCaptureMode?.(select.value)
+      .finally(() => {
+        // Refused, the camera is in the mode it was in, and the list must not say another.
+        select.value = this.source().values().mode ?? '';
+      });
   }
 
   protected reset(): void {
