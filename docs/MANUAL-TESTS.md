@@ -1483,3 +1483,28 @@ Chrome. Nothing to pull by hand: the frame rates, the drops, the temperatures an
   phone's tile stutters while it plays at 1×.
 - [ ] The session's file: Leave on both phones, and the page left open and online for three minutes more. The
   coordinator then finds `session.json` in the bucket beside the attempts.
+
+## After N4 — the capture mode from both sides, and the heat
+
+By day, both Moto g60s paired as in "After N3", with the APK that the Android workflow built from N4's merge
+(`adb install -r`; no uninstall) and the laptop on the page of the same commit. One phone, B, **off its charger** from
+the start, its battery full; the other, A, on its charger as before. Nothing to pull by hand.
+
+- [ ] The laptop's line under each phone's picture ends with a temperature, the same as on that phone's screen. Write
+  both at the start and after twenty minutes. The one that reaches 45 °C turns amber ("45.0 °C: hot"): write which
+  phone, after how long, and whether it is hot by hand.
+- [ ] Five solves at 1080p120.
+- [ ] Phone A, **from its own screen**, between two attempts: the button `1080p120`. It says `720p240`, and within a few
+  seconds "recording … for the host" again, with nothing else touched. The laptop's line then says about 240 fps, and
+  its panel of the phone (Camera settings → Cameras → Camera controls) `1280 × 720, 240 fps`.
+- [ ] Phone B, **from the laptop**: Capture → Mode on its panel, `1280 × 720, 240 fps`. The panel waits, then shows the
+  new mode with no error; the phone's button says `720p240`. Write how long it took.
+- [ ] A sync check of each phone, and five solves. Every attempt has both phones' clips. In the viewer their tiles say
+  about 240 fps, are upright and in step with the laptop's; `.` and `,` step by one of their frames. Write how the
+  picture compares with 1080p120: the light, the blur in a fast turn, the detail.
+- [ ] One change of mode in the middle of a solve, from the laptop. The attempt's clip of that phone is shorter than the
+  others (the longer part of the solve on one side of the change), and the next attempt's is whole.
+- [ ] Lock on phone A (Focus: Manual) at 720p240: the picture stays sharp over the five solves.
+- [ ] Back to 1080p120 on both, from the laptop, and a last solve.
+- [ ] Leave on both, the phones online for a minute: the coordinator reads the drops and the encoder's queue of each
+  mode in the CSVs.

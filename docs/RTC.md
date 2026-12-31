@@ -49,7 +49,7 @@ file name without a path; the remote controls' values as `@cubetrace/capture` de
 | `ping` | host | `t1`, the host clock | every 500 ms until the clock sync converges, for a minute at most, then every 2 s (`PING_INTERVAL_MS`, §4) |
 | `pong` | phone | `t1` back, `t2` (when the ping came) and `t3` (when the answer goes), on the phone's clock | at once, for each ping |
 | `clock` | host | `converged`, `offsetMs` (the phone's clock minus the host's), `rttMs` (the least round trip kept): the sync as the host measures it, for the phone to show (T4.1; additive within version 1) | after each answer it took |
-| `state` | phone | `remoteMs`, `recording`, `framing` (the rectangle or null), `frame: {width, height}`, `fps`, `sharpness`, `battery: {level, charging}`, `thermal` (`ok`, `throttled`, null), `pressure` (`nominal`, `fair`, `serious`, `critical`: the Compute Pressure API's state, null where the browser has none) and `pressureSource` (`thermals`, `cpu`, null) since T5.1 (0.5.0; additive within version 1), `pendingClips`, `latencyMs` (the phone's capture latency: the median of its meter's medians of each second since its last `state`, ms; null while it does not record) since T5.3 (0.5.0; additive, §9); each nullable field null when unknown | every 2 s, and at each change the host should see at once |
+| `state` | phone | `remoteMs`, `recording`, `framing` (the rectangle or null), `frame: {width, height}`, `fps`, `sharpness`, `battery: {level, charging}`, `thermal` (`ok`, `throttled`, null), `batteryCelsius` (the battery's temperature, °C: the native camera's, null from a browser) since N4 (additive), `pressure` (`nominal`, `fair`, `serious`, `critical`: the Compute Pressure API's state, null where the browser has none) and `pressureSource` (`thermals`, `cpu`, null) since T5.1 (0.5.0; additive within version 1), `pendingClips`, `latencyMs` (the phone's capture latency: the median of its meter's medians of each second since its last `state`, ms; null while it does not record) since T5.3 (0.5.0; additive, §9); each nullable field null when unknown | every 2 s, and at each change the host should see at once |
 | `thumbnail` | phone | `remoteMs`, `width`, `height`, `jpeg` (a JPEG of at most 320 px on its longer side) | every 2 s (binary) |
 | `cut` | host | `attempt`, `scrambleShown` (the attempt's, on the host clock: an attempt begun again with the same index has another), `segment` (`scramble`, `solve`), `fromRemoteMs`, `toRemoteMs` (the window in the phone's clock, through the host's clock estimate and widened by its margin on each side, §9), `reason` (the timer's milestone: `armed`, `ended`), `camera` (the label the session gives the phone's camera: its files' first name) | when the host cuts its own camera; sent again as it was over a new connection while unanswered |
 | `cut-done` | phone | `attempt`, `scrambleShown`, `segment`, `files: [{name, bytes, kind}]` (the frames file first), `clip` (what the capture said of it: `codec`, `audio`, `width`, `height`, `fpsNominal`, `frames`, `crop`, `truncatedStart`, `lateMs`, `bufferSeconds`, `audioMissing`; since T5.3, additive: `captureLatencyMs` (`{p50, p95, basis}`) and `encodeLatencyMs` (`{p50, p95}`) of its frames, null when none was timed, and `motion` (a solve clip's: `{atMs, changed}`, each frame's time after the clip's first frame by the frames' own timestamps and its changed area inside the framing rectangle, as many of one as of the other, at most 3,600 frames, `MAX_CLIP_MOTION_FRAMES`), null without the meter, §9) | the clip is muxed and staged; offered again over each connection until the host's `clip-ack` |
@@ -69,8 +69,8 @@ file name without a path; the remote controls' values as `@cubetrace/capture` de
 | `sync-meter` | phone | `id`, `meter: {format, path, frameWidth, frameHeight, region, planeWidth, planeHeight, changeLevels}` (how the capture worker reads the frames) | first, and when it changes |
 | `sync-error` | phone | `id`, `message` | the phone cannot measure (it does not record, its recording stopped during the check, its frames cannot be read): the host's check ends as failed |
 | `preview` | host | `on` | after the hellos, and whenever "Live preview from phones" changes (T4.3, §10): whether the phone sends its live picture |
-| `controls` | phone | `controls` (its camera's controls as `@cubetrace/capture`'s `controlsOf` reads them: `exposureModes`, `focusModes`, `whiteBalanceModes` (modes of `continuous`, `single-shot`, `manual`, `none`, each once), `exposureTime`, `iso`, `focusDistance`, `colorTemperature`, `zoom` (each a range `{min, max, step?}`, `min` under `max`, or null), `torch`), `values` (`ControlValues`: what the track's settings say of them), `applied` (`ControlValues`: what the app applied, §11), `drift` (`[{name, expected, actual}]`: what the camera changed by itself and still differs, the watchdog's, at most one per control; empty otherwise), `remoteMs` | after each of the phone's hellos, after each `set-controls` it applied (and after its `controls-failed`), and whenever they change: the watchdog saw a drift or its end, the phone's own panel changed a control (T5.2, §11) |
-| `set-controls` | host | `values` (`ControlValues`, one control or several), or `reset: true` (Reset to auto) | a change on the host's panel of the phone's controls, its Reset to auto, or the Reset beside a drift on the Timer page's line (T5.2, §11) |
+| `controls` | phone | `controls` (its camera's controls as `@cubetrace/capture`'s `controlsOf` reads them: `exposureModes`, `focusModes`, `whiteBalanceModes` (modes of `continuous`, `single-shot`, `manual`, `none`, each once), `exposureTime`, `iso`, `focusDistance`, `colorTemperature`, `zoom` (each a range `{min, max, step?}`, `min` under `max`, or null), `torch`; since N4, additive, a native camera's `modes`: `[{id, width, height, fps}]`, at most 8, each `id` once and of at most 32 characters, absent from a browser's), `values` (`ControlValues`: what the track's settings say of them), `applied` (`ControlValues`: what the app applied, §11), `drift` (`[{name, expected, actual}]`: what the camera changed by itself and still differs, the watchdog's, at most one per control; empty otherwise), `remoteMs` | after each of the phone's hellos, after each `set-controls` it applied (and after its `controls-failed`), and whenever they change: the watchdog saw a drift or its end, the phone's own panel changed a control (T5.2, §11) |
+| `set-controls` | host | `values` (`ControlValues`, one control or several; or `mode` alone, the id of one of the phone's `modes`, since N4), or `reset: true` (Reset to auto) | a change on the host's panel of the phone's controls, its Reset to auto, or the Reset beside a drift on the Timer page's line (T5.2, §11) |
 | `controls-failed` | phone | `message` (at most 500 characters) | applying a `set-controls` threw (the camera refused a value), or the phone's camera is not on (T5.2, §11) |
 
 The thumbnail's binary frame is a 13-byte header too: the kind `0x02`, the time as a float64, the
@@ -96,7 +96,10 @@ alone, as before (two such phones of one name are one camera to it, which its Ca
 `cut`'s `camera` as its label, from a host before T5.6. `state`'s `latencyMs` and the `clip` fields
 of `cut-done` came with T5.3 (0.5.0), additive the
 same way: a host reads a phone of a build before T5.3 with them null (no latency known, no motion:
-its clips get no motion lag), and a host before T5.3 ignores them. A clip's motion is bounded so
+its clips get no motion lag), and a host before T5.3 ignores them. `state`'s `batteryCelsius` and the
+controls' `modes` with `values.mode` came with N4, additive too: a host before N4 ignores them (no
+temperature, no Mode on its panel), a host after it reads a phone without them as one that says no
+temperature and has no modes to choose from, and `mode` is never in a `drift`. A clip's motion is bounded so
 that a `cut-done` stays within one message of the data channel (3,600 frames are about 60 kB of
 JSON, two minutes at 30 fps); a longer solve's clip goes without it.
 
@@ -803,6 +806,17 @@ controls {drift: []} ─▶  (once a reading agrees)          the words go
    phone's own, or the host's for its own camera), with what became of it and how what it was held
    to was taken (`baseline`: `reading` or `applied`, T5.2a; an event per outcome and baseline);
    `settings.changed` names `keepCameraModes`.
+7. **The capture mode** (N4), of a phone whose `controls` list `modes` (the native camera app, §12): the
+   panel begins with **Capture → Mode**, a size and a frame rate for each. A choice goes as `set-controls`
+   with `values: {mode: <id>}` and nothing else, and the phone ends its recording, closes its camera, opens it
+   in that mode and records again: its `hello` without a camera, its `hello` with the new one (whose
+   `settings` the session's camera entry follows, under the same label), then the `controls` whose
+   `values.mode` is the mode asked for, which is the answer. A `controls` that says another mode is not, so the
+   panel waits, its controls disabled and in their place while the camera is off, for 10 s at most
+   (`SET_MODE_TIMEOUT_MS`, some two seconds being usual). The phone refuses (`controls-failed`) a mode it does
+   not list, a mode with other controls beside it, and any change while one is under way; and when its camera
+   does not open in the new mode it says so and goes back to the one before. A lock is undone by the change.
+   The mode is no control for the watchdog: what the phone says is the truth, and nothing sets it back.
 
 ## 12. The native camera (N2b)
 
@@ -828,8 +842,9 @@ What it is to the host, and where it differs from the web companion:
 - **The clock** is `SystemClock.elapsedRealtimeNanos()`: milliseconds since the phone's boot, not since 1970,
   so the host's offset is about −1.8 × 10¹² ms. A ping is answered on the thread it comes on. The signaling's
   `createdMs` and the pairing's expiry are on the wall clock.
-- **`state`**: `framing` null (it has no rectangle), `thermal` from Android's thermal status (`ok` under
-  `moderate`), `pressure` null, `latencyMs` from the sensor's time of a frame to its capture result in the app.
+- **`state`**: `framing` null (it has no rectangle), `batteryCelsius` the battery's temperature (N4), `thermal`
+  from Android's thermal status and that temperature (`throttled` from the status `moderate`, or from 45 °C,
+  since the status stays `none` on a g60 at 54.8; `ok` otherwise), `pressure` null, `latencyMs` from the sensor's time of a frame to its capture result in the app.
   `sharpness` is measured on a picture of 64 × 36, so it is **not on the scale** of the web's, and the host's
   threshold (good, soft) says nothing of it.
 - **The cuts** (§9) come out of the last three minutes of the encoder's output, kept as files of 10 s: the
@@ -839,7 +854,7 @@ What it is to the host, and where it differs from the web companion:
   their times up to a second after they were taken, and the cut waits for them. The clips are staged, offered
   again and deleted as the web's. A clip has no sound, and at 12 Mbps it is about
   three times a web clip of the same length.
-- **Which way is up**: the frames are always 1920 × 1080 as the sensor gives them, and a clip's MP4 carries the
+- **Which way is up**: the frames are as the sensor gives them (1920 × 1080, or the mode's), and a clip's MP4 carries the
   rotation that turns them upright. The recording lasts as long as the pairing, so when the phone is turned (paired
   in the hand, then mounted) and stays so for 1.5 s, the frames from the next keyframe on are a take of their own
   with the new rotation, and the thumbnails turn too. A clip never spans two takes: a window across the turn gives
@@ -856,12 +871,19 @@ What it is to the host, and where it differs from the web companion:
   clips', whose frames are 8.3: −40.3 ± 63 ms in the first session (`docs/DEVICES.md`), the picture ahead of the
   cube's fitted turn. The host gives it to the later clips as `syncResidualMs`, as any camera's. Each solve
   clip's own `motionLagMs` (T5.3), measured over all of the solve's turns, is the finer number (−37.4 ms at the
-  median of seven, within 3 ms of the check), and the one `cubetrace-ml` prefers.
+  median of seven, within 3 ms of the check), and the one `cubetrace-ml` prefers. Most checks find no clear
+  motion peak to anchor it with (§10's estimator of the lag does not need one): since the sensor times these
+  frames, the picture's motion peaks at the turns themselves, and the check's peak is then taken as 0
+  (N4, `docs/DATA-MODEL.md` §7).
 - **`controls`** (§11): a high-speed session keeps its exposure, focus and white balance automatic. The app
   lists `continuous` for each and, for the focus, `manual` too, which is its Lock: it holds the three together
   where they are (the other two then read `none`). `continuous`, or Reset to auto, undoes it. The answer comes
   at once and the lock takes some seconds; if the camera does not hold its focus, a `drift` says so. Anything
-  else is answered `controls-failed`.
+  else is answered `controls-failed`, but for the **capture mode** (N4, §11): `modes` lists what the camera
+  offers (`1080p120` and `720p240` on the g60), and a change, from the host or by the button on the phone, opens
+  the camera again. The recording on each side of it is a take of its own, so a cut whose window spans the
+  change keeps the longer part of it, as across a turn of the phone; a window wholly within the two seconds
+  between them is `cut-failed`.
 - **Its recording** begins with the pairing and ends with it, by itself: the phone's Record is the soak's. The
   camera closes when the app leaves the screen (`state.recording` false, `hello.camera` null) and records again
   when it is back, each change told by a new `hello` with the `controls` after it; the connection lasts as long as

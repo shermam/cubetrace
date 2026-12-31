@@ -348,7 +348,10 @@ are `laptop` and `laptop-2`; since T5.5 the host records with both at once, thei
 order of the laptop's device list, so that the built-in camera, listed first, is `laptop` whichever
 pipeline starts first); a device used again in the session gets its label back, its entry
 replaced by the camera as it was opened again, so that the session's entries, its `clock.cameras`
-and its clips always name the same device. The app tells two devices apart by the browser's name
+and its clips always name the same device. So a native camera whose capture mode changes within the
+session (N4, `docs/RTC.md` §11) keeps its label, and its entry's `settings` (`width`, `height`,
+`frameRate`) are those of the mode it was last in; a clip's own `width`, `height` and `fpsNominal` (§7)
+are those it was recorded in. The app tells two devices apart by the browser's name
 for them (`deviceLabel`) and, for two of one name (two webcams of one model), by the browser's id
 for them, which no record keeps (it identifies the browser's installation): it knows the ids of the
 cameras that recorded since the page loaded, so after a reload a camera of a shared name takes the
@@ -449,7 +452,11 @@ later from the solves themselves (§7): `motionPeakAtCheckMs`, where the motion 
 peaks around its turns, by the estimator of the clips' `motionPeakMs` run on the check's frames
 (placed on the host clock as the clapperboard places them) and its single turns (at their packets'
 arrivals, as the check takes them), null when it finds no clear peak or fewer than four single turns
-have their whole window among the frames; and `captureLatencyAtCheckMs`, the camera's capture
+have their whole window among the frames (it mostly finds none: a check's turn, made slowly and alone,
+moves the picture for over a quarter of the 450 ms the estimator looks at, so that the spread the peak
+must rise three times above is that of the turn's own motion. The two checks in `fixtures/sync/` rise 2.9
+and 2.5 times above theirs, and six of the seven checks of 2026-12-31, on four cameras at 30 and 60
+fps, found none. The lag itself, `offsetMs`, is another estimator's, turn by turn, and does not need it); and `captureLatencyAtCheckMs`, the camera's capture
 latency when the check ended: the median of the capture pipeline's meter (§7's `captureLatencyMs`)
 over its last ten seconds (the medians of each second's frames), a phone's over its reports of the
 last ten seconds (`docs/RTC.md` §1, `state`'s `latencyMs`), null when unknown; the baseline that the
@@ -630,7 +637,14 @@ a little after the camera's lag (the hands' motion around each turn, a constant 
 the hands), so `motionLagMs` anchors it to the camera's check: the check's `offsetMs` plus
 `motionPeakMs` less the check's `motionPeakAtCheckMs` (§6), the camera's lag from this clip's own
 moves, to set against its `syncResidualMs`; null without a peak, or without a check that kept its
-own. A remote camera's clip takes the latencies its phone's capture measured, and its motion when
+own. **But for a clip whose frames the sensor timed** (N4: the camera's `remote.platform` is
+`android-native` and the clip's `captureLatencyMs.basis` is `capture-time`, `docs/RTC.md` §12): where the
+check kept no peak, 0 stands for it, and `motionLagMs` is the check's `offsetMs` plus `motionPeakMs`. Such
+frames carry no delivery in their times, so that what is left of the constant is the hands' alone, and it
+measured near 0: the solve clips' peaks were at −0.8, −1.8 and −1.2 ms at the median in the three
+recordings of 2026-12-31 (7, 22 and 21 clips), and the one check with a peak had it at −3.7. The rule is so
+within some 4 ms of an anchored one. It holds for the clips written since N4; those written before keep their
+null, and their `motionPeakMs` and the session's `offsetMs` give the same number. A remote camera's clip takes the latencies its phone's capture measured, and its motion when
 the phone sends the solve's with the clip (`docs/RTC.md` §9, `cut-done`); a phone's build before
 T5.3 sends neither, and they are null. The five fields are absent from the files written before
 T5.3.

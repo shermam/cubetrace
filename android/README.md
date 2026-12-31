@@ -76,8 +76,9 @@ QR code**, which opens Google Play services' own scanner over the app. Pair rest
 From then on the phone is on its own. The line at the top says whose camera it is, the label the host gave it ("you are
 phone-rear-2 here"), the clock as the host measures it (the offset is a huge number, because this phone counts its
 time from its boot) and how many clips still wait for the host. The host has the phone's state and a picture every
-2 s, runs its sync check, asks for each attempt's clips, and can lock its focus, exposure and white balance: that is
-Focus set to Manual on its panel of the phone; nothing else of its controls works in a high-speed session.
+2 s, runs its sync check, asks for each attempt's clips, can change its capture mode, and can lock its focus, exposure
+and white balance: that is Focus set to Manual on its panel of the phone; nothing else of its controls works in a
+high-speed session.
 
 **The recording is the pairing's**: it begins with it, and ends with it, by itself, and Record rests meanwhile
 ("In the rig"). It writes no video of its own. The encoder's frames go into a ring of files of 10 s in `files/ring`,
@@ -93,7 +94,13 @@ and the pictures turn with it. Mount it before the first solve, since a clip acr
 
 If the connection is lost, the phone calls again by itself for five minutes, without a new code. If the camera fails, it is
 opened again after 10 s. Keep the app on the screen: elsewhere its camera is closed, and the host is told that it does
-not record. **Leave** ends the pairing. The mode can be changed only while nothing records, so before Pair.
+not record. **Leave** ends the pairing.
+
+**The mode can be changed while paired**, by its button here or by **Capture → Mode** on the host's panel of the phone.
+The recording ends, the camera opens again in the new mode and another recording begins, by itself, in about two
+seconds. Change it between attempts: a clip across the change keeps only its longer part. Lock again after it, since the
+camera opens in auto. If the camera does not open in the new mode, the app goes back to the one before and tells the
+host. Holding the button for the encoder's settings works only before Pair.
 
 The app keeps speaking the web companion's protocol because both are tested against the same examples,
 `packages/rtc/fixtures` (`docs/RTC.md` §12).
@@ -208,7 +215,7 @@ It passes when:
 
 | What | Limit | Where |
 |---|---|---|
-| Heat | no thermal status above `moderate`, on a phone that reports it | `thermal`, the report |
+| Heat | no thermal status above `moderate`, on a phone that reports it, and a battery under 45 °C | `thermal`, `batteryCelsius`, the report |
 | The stream | it lasts until you stop it: two seconds without a frame end the recording as failed | the report |
 | Dropped frames | under 0.1 % | `dropped`, the report |
 | The encoder's latency | p95 under 100 ms | the report |
@@ -216,14 +223,17 @@ It passes when:
 | The picture | a 10 tps burst without the blur of the 30 fps clips | your eyes, frame by frame |
 
 The report, on the screen and at the end of the log, says PASS, FAIL or CHECK for each but the picture.
-CHECK is for you to judge: on the duration, under 30 minutes of frames; on the heat, a status that never left
+CHECK is for you to judge: on the duration, under 30 minutes of frames; on the heat, a battery at 45 °C or more,
+whose temperature the report says, or a status that never left
 `none` on a phone that gave no thermal headroom either, so perhaps one that reports nothing (step 0); on the
 latency, only the approximate one of its two measures under the limit (below); on the frame times, no capture
 result to check them against. If the stream fell silent before the stop, the frames of the silence count as
 dropped.
 
 On the g60 the heat is always CHECK while its status is `none`: it lists a skin sensor (step 0) but gives apps no
-headroom.
+headroom. **Go by the battery's temperature**, which is on the screen while it records, on the host's line of the phone
+and in the CSV: on its charger in daylight one g60 went from 35.5 to 54.8 °C in 27 minutes with the status `none`
+throughout. From 45 °C the app calls the phone hot, here and to the host.
 
 ### The frames lost at 720p240
 
