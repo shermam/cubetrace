@@ -18,7 +18,7 @@ Status legend: ⬜ not started · 🟦 in progress (branch named) · 🟨 in rev
 | 3. Cloud | Firebase auth, session index, upload queue with signed URLs (R2 or GCS by configuration), budget alert, QA view across devices. | ✅ 0.3.0 (2026-10-02: T3.0–T3.6 merged and deployed; the tag from the GitHub UI on 2896591 or later). Follow-ups T3.6–T3.9 merged the same day (the installed app's sign-in, the cube's whole record, the 3D cube in the clip viewer, the diagnostics events), for 0.4.0 |
 | 4. Remote cameras | WebRTC pairing by QR, clock sync, remote cuts, clip transfer over the data channel. | ✅ 0.4.0 (2026-10-04: T4.0–T4.4, T4.2a and T4.2b merged and deployed; the tag from the GitHub UI on 16ad587). Open: #61 closes when a pairing stays converged for 20 minutes; the measured cells of `docs/DEVICES.md` |
 | 5. The rig's eyes and hands | The phone's picture at full size with its health, remote camera controls from the laptop, the host's capture latency measured per attempt, every phone's clips, the laptop's cameras more than one. | ✅ 0.5.0 (2026-10-15: T5.1–T5.3 on 10-09 and 10-15, T5.2a, T5.6 and T5.5 added from the first week's events and the owner's asks, T5.4; merged and deployed; the tag from the GitHub UI on c6e153b pending, v0.4.0's on 16ad587 too). Open: issue #67 until the "After T5" round; the cells of `docs/DEVICES.md` |
-| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | 🟦 T6.1 merged 2026-12-30; N1 and N2a merged 2026-12-31 (#77, #78); N2b next |
+| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | 🟦 T6.1 merged 2026-12-30; N1, N2a and N2b merged 2026-12-31 (#77, #78, #79); N3 next |
 | 7. Community | consent flow, quotas, delete-my-data, community mode. | ⬜ |
 
 ## Phase 1 task board
@@ -3219,7 +3219,7 @@ USB webcam gives the laptop 60 since T5.5). A second g60 is on the owner's desk 
 | N0 | the Moto g60's Camera2 capabilities, read with `adb shell dumpsys media.camera` by the owner: the high-speed configurations, the normal fps ranges and the timestamp source, into `docs/DEVICES.md` | — | ✅ 2026-12-30 (the owner's dump: 1080p at 120 and 720p at 240 listed, timestamps REALTIME) |
 | N1 | `android`: the capture alone: preview, recording at the camera's best fps with every frame's time, MP4 and frames files on the phone, the soak test and its report | N0 | ✅ 2026-12-31 (#77) |
 | N2a | `android` + `functions`: sign-in with Google, one signing key for every build, and the phone's evidence into the cloud by itself: diagnostics events as the web app's and each recording's small files (CSV, report, frames files, the app's log) into the bucket through a new signed-upload function | N1 | ✅ 2026-12-31 (#78) |
-| N2b | `android`: a camera of the rig: pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N2a | ⬜ |
+| N2b | `android`: a camera of the rig: pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N2a | ✅ 2026-12-31 (#79) |
 | N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2b | ⬜ |
 
 Waves: T6.1 first (one agent); N0 by the owner meanwhile; N1 → N2a → N2b → N3, one agent at a time.
@@ -3572,6 +3572,41 @@ Acceptance: a real session in the rig with the native g60 paired: its clips in t
 with frames files at the fps N1 found, `t0HostMs` converted by the host, the host's sync check of it
 passing with a lag in the range the web companion's gave on this phone (about 30 ms), the attempt
 uploaded with its files; CI green.
+
+**Outcome (2026-12-31, #79).** As contracted, with these choices and deviations. libwebrtc from
+`io.github.webrtc-sdk:android` 150.7871.10 (LiveKit's prebuilt: pure Java, so no Kotlin metadata
+clash; GetStream's last release is of 2025-09; the ARM ABIs only, the debug APK about 46 MB); the QR
+code through Google Play services' code scanner (`play-services-code-scanner` 16.1.0: its own screen,
+no camera permission or second camera session of ours; the first scan may download its module). The
+ring holds the encoder's raw frames, not MP4 segments: files of 10 s, the last three minutes (about
+270 MB at 12 Mbps) on the app's storage with the index in memory, because an open MP4 cannot be read
+and segments would have forced a close at every cut and a demux; while paired no MP4 or frames file
+goes to the recording's folder, and the soak is unchanged. `sync-motion.arrivalMs` is the frame's
+sensor time, not its delivery, because the clips' `t0` is the sensor timestamp: the lag the host
+measures is the lag of the clips' times, expected under the web companion's 30 ms on this phone. A
+host's `set-controls` with focus `manual` is N1's Lock (focus, exposure and white balance held
+together, the other two then reading `none`; `continuous` or Reset to auto undoes it), anything else
+`controls-failed`; `preview.started` and `preview.stopped` carry their own facts (thumbnails, not a
+video track); `state.sharpness` is measured on the 64 × 36 read-back and is not on the web's scale,
+so the host's threshold says nothing of this phone (N3). After the independent review, six findings
+fixed in ee2f129: the clips turn with the phone (a new take of the ring at the next keyframe once the
+phone has stayed turned for 1.5 s; a clip whose window crosses the turn keeps its longer part; the
+thumbnails turn too), the hello and then `controls` said again when the camera returns (the host
+forgets the controls at a hello), the hello repeated when the camera changed between the phone's and
+the host's, Record disabled while the code is checked, one thumbnail loop per `preview` start, the
+sign-out after the leave's grace. The protocol's examples moved from `protocol.test.ts` into
+`protocol-examples.ts` and are exported by `npm run fixtures` into `packages/rtc/fixtures/`
+(messages, transfer, pairing), read by both suites with no TypeScript assertion lost; `android.yml`
+also runs when they change. Learned on the way: the Android SDK's host is reachable from the
+coordination container after all (the implementer built locally with an SDK in the scratchpad and
+Google's Maven mirror through an init script outside the repository), so the decision "built where
+the SDK can be fetched" is wider than written. Not verified without a device: libwebrtc against the
+real host and the Firestore writes against the live rules, the scanner, Chrome playing the cut HEVC
+MP4s with their rotation and codec string, the thumbnail's read-back cost (it slows itself above 8
+ms), whether the preview's timestamps are on the sensor clock (assumed, the monotonic clock the
+fallback), and the encoder's drops while a clip is sent (a 20 s solve at 12 Mbps is about 30 MB). A
+rig recording's small files (CSV, log) leave only after the pairing ends, since nothing uploads while
+recording; the events flow live. The owner's first session is "After N2b" in `docs/MANUAL-TESTS.md`.
 
 ### N3 — the host with a 120 fps camera, docs, `0.6.0`
 
