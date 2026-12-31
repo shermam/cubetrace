@@ -60,3 +60,9 @@ apps/web/public/demo/
 Thumbs.db
 android/keystore/
 android/app/google-services.json
+
+# What the owner pulls off the phone (adb pull) and the device dumps, kept beside the checkout: never the repository's
+/soaks/
+/g60-*.txt
+/*-logcat.txt
+/*-thermal.txt
