@@ -37,7 +37,9 @@ object CloudSigner : Signer {
         val request =
             mapOf(
                 "folder" to folder,
-                "files" to files.map { mapOf("name" to it.name, "bytes" to it.bytes, "contentType" to it.contentType) },
+                // An Int: the SDK sends a Long as an object of its own.
+                "files" to
+                    files.map { mapOf("name" to it.name, "bytes" to it.bytes.toInt(), "contentType" to it.contentType) },
             )
         val call = FirebaseFunctions.getInstance(REGION).getHttpsCallable("signDiagnosticUpload").call(request)
         val answer =
