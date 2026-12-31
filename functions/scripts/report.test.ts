@@ -8,6 +8,7 @@ import {
   evaluate,
   failureMessage,
   isFailure,
+  nativeDevices,
   readEvent,
   roundReport,
   utcDay,
@@ -2801,6 +2802,78 @@ describe('roundReport', () => {
   it('keeps the day in UTC', () => {
     expect(utcDay(Date.UTC(2026, 9, 2, 23, 59, 59))).toBe('2026-10-02');
     expect(utcDay(Date.UTC(2026, 9, 3, 0, 0, 0))).toBe('2026-10-03');
+  });
+});
+
+describe('the native camera app (N2a)', () => {
+  const G60 = {
+    label: 'moto g60',
+    platform: 'Android',
+    installed: true,
+    installation: '0a1b2c3d',
+    model: 'motorola moto g60',
+  };
+  const t0 = NOW - HOUR;
+  const folder = 'soak-20261002-140000';
+  const soak = (): ReportEvent[] => [
+    at(t0, 'app.start', { firstStart: true, updated: false, sdk: 33 }, G60),
+    at(t0 + 1000, 'account.signin', { outcome: 'ok', code: null }, G60),
+    at(t0 + 2000, 'camera.on', { mode: '1080p120', fps: 120 }, G60),
+    at(t0 + 3000, 'recording.started', { camera: 'phone-rear', segment: 'soak', folder }, G60),
+    at(t0 + 63_000, 'recording.minute', { minute: 1, fps: 120, dropped: 0 }, G60),
+    at(
+      t0 + 64_000,
+      'recording.stopped',
+      {
+        why: 'person',
+        seconds: 61,
+        frames: 7320,
+        dropped: 0,
+        verdict: 'CHECK',
+        checks: 'recording PASS, duration CHECK',
+        folder,
+      },
+      G60,
+    ),
+  ];
+
+  it('is a device of its own, its kinds counted and its last recordings with their verdicts', () => {
+    const chrome = at(t0, 'app.start', { firstStart: false }, { ...PHONE, label: 'moto g60' });
+    const events = [
+      ...soak(),
+      at(t0 + 90_000, 'diagnostics.sent', { folder, files: 4, bytes: 60_000, tries: 1 }, G60),
+      chrome,
+    ];
+    expect([...nativeDevices(events)]).toEqual(['owner-uid\u0000moto g60\u00000a1b2c3d']);
+    const report = roundReport(events, { days: 7, nowMs: NOW });
+    expect(report).toContain(
+      '### moto g60 (Android, installed; installation 0a1b2c3d; model motorola moto g60; account owner-…)',
+    );
+    expect(report).toContain('recording.minute×1');
+    expect(report).toContain('The native camera app: 1 recording, the last 1:');
+    expect(report).toContain(
+      `| ${folder} | 61 | 7320 | 0 | person | CHECK | recording PASS, duration CHECK | in the bucket |`,
+    );
+    // Chrome's app on the same phone is not it.
+    expect(report.match(/The native camera app/gu)).toHaveLength(1);
+  });
+
+  it('says when a recording’s files have not come, and the sending’s failure', () => {
+    const failed = at(
+      t0 + 90_000,
+      'diagnostics.failed',
+      { folder, reason: 'HTTP 403', files: 4, tries: 3 },
+      G60,
+    );
+    expect(isFailure(failed)).toBe(true);
+    expect(failureMessage(failed)).toBe(`${folder}: HTTP 403`);
+    expect(roundReport([...soak(), failed], { days: 7, nowMs: NOW })).toContain('| not sent yet |');
+  });
+
+  it('is no evidence of the web app’s checklists', () => {
+    const facts = (events: ReportEvent[]) =>
+      evaluate(events, NOW).map(({ id, result }) => [id, result]);
+    expect(facts(soak())).toEqual(facts([]));
   });
 });
 

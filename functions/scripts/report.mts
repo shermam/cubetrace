@@ -134,7 +134,8 @@ export function readEvent(uid: string, id: string, document: unknown): ReportEve
  * Whether an event says something failed (the QA view's rule, apps/web diagnostics-summary.ts): an
  * `error.*` event, a clip that could not be saved, a sync check that failed, an upload that failed,
  * a cube that could not be connected for a reason other than the user's, a remote camera's cut that
- * failed, or a remote clip an attempt went without.
+ * failed, or a remote clip an attempt went without; and the native app's files that did not reach the
+ * bucket (N2a).
  */
 export function isFailure(event: ReportEvent): boolean {
   const { kind, data } = event;
@@ -154,7 +155,7 @@ export function isFailure(event: ReportEvent): boolean {
   if (kind === 'remote.cut') {
     return data['outcome'] === 'failed';
   }
-  return kind === 'remote.clip.missing';
+  return kind === 'remote.clip.missing' || kind === 'diagnostics.failed';
 }
 
 /** What a failure's facts say went wrong. */
@@ -176,6 +177,8 @@ export function failureMessage(event: ReportEvent): string {
       const why = text(event, 'message') ?? text(event, 'reason') ?? '';
       return clip === '' ? why : `${clip}: ${why}`;
     }
+    case 'diagnostics.failed':
+      return [text(event, 'folder'), text(event, 'reason')].filter((p) => p !== null).join(': ');
     default:
       return [text(event, 'where'), text(event, 'message')].filter((p) => p !== null).join(': ');
   }
@@ -412,6 +415,25 @@ export class Query {
     }
     return best;
   }
+}
+
+/**
+ * The devices of `events` that are the native camera app (N2a, android/): Android and installed, as
+ * Chrome's installed app is, and told from it by what only the native app records, its Android API
+ * level at a start or a kind of its own.
+ */
+export function nativeDevices(events: readonly ReportEvent[]): ReadonlySet<string> {
+  return new Set(
+    events
+      .filter(
+        (event) =>
+          (event.kind === 'app.start' && num(event, 'sdk') !== null) ||
+          event.kind === 'recording.minute' ||
+          event.kind === 'recording.lock' ||
+          event.kind.startsWith('diagnostics.'),
+      )
+      .map(deviceKey),
+  );
 }
 
 function isPhone(event: ReportEvent): boolean {
@@ -5007,9 +5029,17 @@ export const CHECKLIST: readonly ChecklistItem[] = [
   },
 ];
 
-/** The checklist against the events: each item with its result. */
+/**
+ * The checklist against the events: each item with its result. The checklists are the web app's, so the
+ * native app's events are none of their evidence: its start would pass for Chrome's app installed, and
+ * its soaks for a camera of the rig.
+ */
 export function evaluate(events: readonly ReportEvent[], nowMs: number): EvaluatedItem[] {
-  const q = new Query(events, nowMs);
+  const native = nativeDevices(events);
+  const q = new Query(
+    events.filter((event) => !native.has(deviceKey(event))),
+    nowMs,
+  );
   return CHECKLIST.map((item) => ({ ...item, result: item.check(q) }));
 }
 
@@ -5023,10 +5053,37 @@ function cell(value: string): string {
     .trim();
 }
 
+/** The most recordings of the native app listed under its device. */
+const NATIVE_RECORDINGS = 5;
+
+/** The native app's last recordings (N2a), each with its verdict, its checks and its folder. */
+function nativeRecordings(list: readonly ReportEvent[]): string[] {
+  const stopped = list.filter((e) => e.kind === 'recording.stopped');
+  if (stopped.length === 0) {
+    return ['The native camera app; no recording ended among these events.', ''];
+  }
+  const sent = new Set(
+    list.filter((e) => e.kind === 'diagnostics.sent').map((e) => text(e, 'folder')),
+  );
+  const amount = (event: ReportEvent, key: string): string => String(num(event, key) ?? '?');
+  return [
+    `The native camera app: ${String(stopped.length)} recording${stopped.length === 1 ? '' : 's'}, the last ${String(Math.min(stopped.length, NATIVE_RECORDINGS))}:`,
+    '',
+    '| Ended (UTC) | Folder | Seconds | Frames | Dropped | Why | Verdict | Checks | Files |',
+    '|---|---|---|---|---|---|---|---|---|',
+    ...stopped.slice(-NATIVE_RECORDINGS).map((e) => {
+      const folder = text(e, 'folder');
+      const files = folder !== null && sent.has(folder) ? 'in the bucket' : 'not sent yet';
+      return `| ${when(e.tsMs)} | ${cell(folder ?? '?')} | ${amount(e, 'seconds')} | ${amount(e, 'frames')} | ${amount(e, 'dropped')} | ${cell(text(e, 'why') ?? '?')} | ${cell(text(e, 'verdict') ?? '?')} | ${cell(text(e, 'checks') ?? '–')} | ${files} |`;
+    }),
+    '',
+  ];
+}
+
 /**
  * The events of every account per device and day, as Markdown tables: one section per device, told
  * apart by its label and, since T5.6, its installation (two phones that both say "Android phone" are
- * two sections), with the model its events carry.
+ * two sections), with the model its events carry, and the native app's recordings under its own.
  */
 function deviceTables(events: readonly ReportEvent[]): string[] {
   const lines: string[] = [];
@@ -5035,6 +5092,7 @@ function deviceTables(events: readonly ReportEvent[]): string[] {
     const key = deviceKey(event);
     byDevice.set(key, [...(byDevice.get(key) ?? []), event]);
   }
+  const native = nativeDevices(events);
   for (const [key, list] of [...byDevice.entries()].sort(([p], [q]) => p.localeCompare(q))) {
     const [uid, label, installation] = key.split('\u0000');
     const last = list[list.length - 1];
@@ -5070,6 +5128,9 @@ function deviceTables(events: readonly ReportEvent[]): string[] {
       );
     }
     lines.push('');
+    if (native.has(key)) {
+      lines.push(...nativeRecordings(list));
+    }
   }
   return lines;
 }

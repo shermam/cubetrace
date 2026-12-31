@@ -1,6 +1,6 @@
-// The Cloud Functions of the Firebase project cubetrace-cacd9 (functions/README.md): signUpload and
-// confirmUpload, callable, in us-central1, for signed-in accounts only. Their logic is in uploads.ts;
-// this file plugs it into Firebase: the Admin SDK, the bucket of the configuration (params.ts) and the
+// The Cloud Functions of the Firebase project cubetrace-cacd9 (functions/README.md): signUpload,
+// confirmUpload and signDiagnosticUpload, callable, in us-central1, for signed-in accounts only. Their
+// logic is in uploads.ts and diagnostics.ts; this file plugs it into Firebase: the Admin SDK, the bucket of the configuration (params.ts) and the
 // structured logger.
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -8,6 +8,7 @@ import { onCall, type CallableOptions } from 'firebase-functions/https';
 import * as logger from 'firebase-functions/logger';
 import { setGlobalOptions } from 'firebase-functions/options';
 
+import * as diagnostics from './diagnostics.js';
 import { unconfiguredObjectStore, type ObjectStore } from './object-store.js';
 import {
   BUCKET_NAME,
@@ -35,6 +36,10 @@ export const signUpload = onCall(options, async (request) =>
 
 export const confirmUpload = onCall(options, async (request) =>
   uploads.confirmUpload(await deps(), request),
+);
+
+export const signDiagnosticUpload = onCall(options, async (request) =>
+  diagnostics.signDiagnosticUpload(await deps(), request),
 );
 
 let cached: Promise<uploads.UploadDeps> | undefined;

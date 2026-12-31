@@ -223,15 +223,17 @@ export function confirmUpload(deps: UploadDeps, call: Call): Promise<ConfirmResu
 
 /**
  * Runs a function's body for the signed-in account, and logs what it refused (an `HttpsError`, sent
- * to the caller as it is) or what failed (anything else, sent as `internal`, its cause in the log).
+ * to the caller as it is) or what failed (anything else, sent as `internal`, its cause in the log),
+ * with what `describe` reads of the call.
  */
-async function logged<T>(
+export async function logged<T>(
   log: Log,
   name: string,
   call: Call,
   run: (uid: string) => Promise<T>,
+  describe: (data: unknown) => Record<string, unknown> = describeTarget,
 ): Promise<T> {
-  const target = describeTarget(call.data);
+  const target = describe(call.data);
   const uid = call.auth?.uid;
   try {
     if (uid === undefined) {
