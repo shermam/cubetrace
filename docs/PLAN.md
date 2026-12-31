@@ -18,7 +18,7 @@ Status legend: ⬜ not started · 🟦 in progress (branch named) · 🟨 in rev
 | 3. Cloud | Firebase auth, session index, upload queue with signed URLs (R2 or GCS by configuration), budget alert, QA view across devices. | ✅ 0.3.0 (2026-10-02: T3.0–T3.6 merged and deployed; the tag from the GitHub UI on 2896591 or later). Follow-ups T3.6–T3.9 merged the same day (the installed app's sign-in, the cube's whole record, the 3D cube in the clip viewer, the diagnostics events), for 0.4.0 |
 | 4. Remote cameras | WebRTC pairing by QR, clock sync, remote cuts, clip transfer over the data channel. | ✅ 0.4.0 (2026-10-04: T4.0–T4.4, T4.2a and T4.2b merged and deployed; the tag from the GitHub UI on 16ad587). Open: #61 closes when a pairing stays converged for 20 minutes; the measured cells of `docs/DEVICES.md` |
 | 5. The rig's eyes and hands | The phone's picture at full size with its health, remote camera controls from the laptop, the host's capture latency measured per attempt, every phone's clips, the laptop's cameras more than one. | ✅ 0.5.0 (2026-10-15: T5.1–T5.3 on 10-09 and 10-15, T5.2a, T5.6 and T5.5 added from the first week's events and the owner's asks, T5.4; merged and deployed; the tag from the GitHub UI on c6e153b pending, v0.4.0's on 16ad587 too). Open: issue #67 until the "After T5" round; the cells of `docs/DEVICES.md` |
-| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | ✅ done 2026-12-31 (T6.1 #76, N1 #77, N2a #78, N2b #79, N3 #80); the `v0.6.0` tag after the owner's daylight round ("After N3"); N4 (the mode as a control, the heat) in progress; T6.2 (the sound in step) next |
+| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | ✅ done 2026-12-31 (T6.1 #76, N1 #77, N2a #78, N2b #79, N3 #80, N4 #81); the `v0.6.0` tag after the owner's daylight round ("After N3", "After N4"); T6.2 (the sound in step) in progress |
 | 7. Community | consent flow, quotas, delete-my-data, community mode. | ⬜ |
 
 ## Phase 1 task board
@@ -3221,7 +3221,7 @@ USB webcam gives the laptop 60 since T5.5). A second g60 is on the owner's desk 
 | N2a | `android` + `functions`: sign-in with Google, one signing key for every build, and the phone's evidence into the cloud by itself: diagnostics events as the web app's and each recording's small files (CSV, report, frames files, the app's log) into the bucket through a new signed-upload function | N1 | ✅ 2026-12-31 (#78) |
 | N2b | `android`: a camera of the rig: pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N2a | ✅ 2026-12-31 (#79) |
 | N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2b | ✅ 2026-12-31 (#80) |
-| N4 | `android` + `rtc` + `web`: the capture mode (1080p120, 720p240, 60) switchable while paired, on the phone and from the host's panel as the other controls; the phone's temperature in `state` and on the host; the clips' lag when the check found no peak; the two-phone session's stalls read | N3 | 🟨 |
+| N4 | `android` + `rtc` + `web`: the capture mode (1080p120, 720p240, 60) switchable while paired, on the phone and from the host's panel as the other controls; the phone's temperature in `state` and on the host; the clips' lag when the check found no peak; the two-phone session's stalls read | N3 | ✅ #81 |
 | T6.2 | `capture` + `core` + `web`: the sound in step: the laptop clips' audio placed 0.9 s early in the day session (26 ms at night) found and fixed at the capture; the audio's own lag measured per clip from the cube's clicks (`audioLagMs`); the viewer plays the sound on the world's clock as it shows the pictures | T6.1, N4 | ⬜ |
 
 Waves: T6.1 first (one agent); N0 by the owner meanwhile; N1 → N2a → N2b → N3, one agent at a time.
@@ -3703,14 +3703,14 @@ the host at 0.6.0 · 5b02871 with its two cameras, both Moto g60s with the nativ
 `phone-rear` = installation 9d7da10d and `phone-rear-2` = 5c1c2d04, 35 solves in 38 attempts; read
 from the events while the phones were still paired). Every cut was answered and every clip came: 70
 per phone, none failed, late or truncated; `phone-rear` transferred at 4.1 MB/s median (a solve clip
-in 6 s), `phone-rear-2` at 1.9 (median 9 s, the longest 41 s, with cuts answered up to 42 s after
+in 6 s), `phone-rear-2` at 1.9 counting the queue's wait (3.5 for the transfer alone, the N4 implementer's reading of the same events, which `docs/DEVICES.md` carries; median 9 s, the longest 41 s, with cuts answered up to 42 s after
 their window: at a fast cadence the two phones' transfers queue). The Wi-Fi's least round trip was
 5 to 7 ms by day (31 at night), its p50 still 60 to 140 and its p95 up to 1.6 s while the clips went;
 with N3's hold the fits were withdrawn 5 and 7 times in 30 minutes (14 in 12 at night), each for
 seconds, on spreads of 7 to 30 ms. The sync checks: `phone-rear` −30.0 ±43 (10 of 14), `phone-rear-2`
 −28.4 ±35 (10 of 11), laptop 54 ±24, laptop-2 −6.6 ±29; but both phones' checks found **no motion
-peak** (`motionPeakMs` null; −3.7 at night), so no phone clip got a `motionLagMs`, although every
-solve clip carries its own peak (0.4 to 1.9 ms, spread 55 to 59). The owner's Lock from the host was
+peak** (`motionPeakMs` null; −3.7 at night), so no phone clip got a `motionLagMs`, although 22 of 35 and 21 of 35
+solve clips carry their own peak (0.4 to 1.9 ms, spread 55 to 59; the coordinator's first reading said every one). The owner's Lock from the host was
 not tried (no `remote.controls`); `phone-rear-2` held its focus by itself (2.8 to 3.3 dioptres),
 `phone-rear` hunted (3 to 9.7); ISO 100 to 520, the light `ok`. **The heat**: on the charger in
 daylight, `phone-rear-2`'s battery went from 35.5 to 54.8 °C in 27 minutes, linearly, with Android's
@@ -3775,6 +3775,50 @@ were real jitter of 7 to 30 ms).
 Acceptance: the owner switches a paired phone to 720p240 from its screen and the other from the
 laptop's panel, both keep sending clips, the viewer shows them at about 240 fps; the laptop's line
 shows each phone's temperature; CI green.
+
+**Outcome (2026-12-31, #81).** As contracted, with these choices and deviations. (1) The mode while
+paired: the button is enabled in the rig; a switch ends the rig's recording, reopens the camera in the
+new mode and begins another recording by itself (a second or two), a take of its own in the ring; a
+cut across the change keeps its longer part; `recording.stopped {why: "mode"}` (a new value; it would
+have said `background`); a mode that does not open, or opens and gives no frame within the engine's
+3 s of silence, is undone (the mode before is kept until second 5 of a recording with frames) and
+told to the host with `controls-failed` whatever the state of the host's request. (2) The mode as a
+control: `controls.modes` (≤ 8 of `{id, width, height, fps}`), `values.mode` (≤ 32 chars),
+`set-controls {values: {mode}}` alone (a mode with other controls beside it is refused), answered by
+the `controls` after the new hello, or by `controls-failed`; a change asked while one is under way is
+refused without ending the one under way; the panel's Capture → Mode select waits, disabled, up to
+`SET_MODE_TIMEOUT_MS` (10 s); the watchdog never reads `mode`; the session's camera entry follows the
+hello and keeps its label and its `clock.cameras` check (a new check after a change is advised: for
+sensor-timed frames the difference expected is the exposures', a few ms). (3) The heat:
+`state.batteryCelsius` (null when unknown), `thermal: throttled` from 45 °C whatever Android says,
+the laptop's status line with the temperature (amber when throttled), `rtc.clock`'s minute
+`report.batteryCelsius`, the phone's own screen, the soak's CHECK at 45 °C or more. (4) The lag
+without a check peak: the cause is that a check's slow single turn moves the picture for over a
+quarter of the estimator's 450 ms window, so the spread the peak must exceed threefold is the turn's
+own motion (the two real checks in `fixtures/sync/` reach 2.87 and 2.45 spreads; 6 of the day's 7
+checks found none, on every camera; no frames missing); the estimator is left alone; for sensor-timed
+(native) clips 0 stands for the missing peak, `motionLagMs = offsetMs + motionPeakMs` (the solve
+clips' own peaks sit at −0.8 to −1.8 ms at the median). (5) The stall: found in the app and fixed. In
+`9d7da10d`'s CSV every surge of the encoder's queue is in, or in the second after, a second whose
+longest write into the ring took 164 ms to 1.66 s (seconds 723, 775 and 796: `writeMaxMs` 1,393,
+1,411 and 1,661; the queue at 103, 87 and 153; 56, 40 and 108 frames lost; the preview's read-backs
+stopped in the same seconds). The storage paused around the clips' copying while the ring wrote under
+its index's lock; the frame-timing thread waited for that lock holding the recorder's, and the
+encoder's callback and the preview's thread waited for the recorder's. The ring now opens and writes
+its files under no lock, with a JVM test whose storage does not answer and one that clears the ring
+while a file opens; the pauses will still happen and should cost no frame (the "After N4" CSVs say
+whether a long `writeMaxMs` now leaves the queue near 10). No priority or rate cap for the sender or
+the cutter: seconds with a cut and a transfer had the latency of idle ones on both phones; the other
+phone's 8 frames (second 709, a cut beginning during a transfer, 190 ms of latency, no write over
+30 ms) are not this. (6) Two numbers of the evidence above were corrected by the events: 22 of 35 and
+21 of 35 solve clips carry a motion peak (not every one; the others stay without `motionLagMs`), and
+`phone-rear-2`'s transfers taken alone run at 3.5 MB/s at the median (the 1.9 counted the queue's
+wait); `docs/DEVICES.md` has the events' numbers. Review: five findings by the independent reviewer,
+none blocking, all applied before the merge (the way back from a silent mode; the failure always
+told; the check kept across a change documented; the ring cleared as a file opens; the refusal that
+keeps a switch). Not run on a phone: the switch under a pairing waits for the owner's "After N4"
+round; the merge built the APK (the Android workflow runs on `android/**`), which installs over the
+present one with `adb install -r`.
 
 ### T6.2 — the sound in step
 
