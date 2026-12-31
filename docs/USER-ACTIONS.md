@@ -265,6 +265,38 @@ adds items; the owner ticks them when done (date and any detail that others need
   measures (the MacBook's capture latency over a session, the USB webcam's, the MacBook with two
   cameras, the phones' rows), and says on issue #67 what the meter found.
 
+## Needed for phase 6
+
+- [x] 2026-12-31 — **The Firebase Android app**, registered by the coordinator through the Firebase
+  Management API: `io.github.shermam.cubetrace.camera` in `cubetrace-cacd9`, with the fingerprints of the
+  key that signs every debug build (`android/README.md`, "The shared key"): SHA-1
+  `E0:C4:9B:0E:CE:F1:88:1C:1B:01:F5:5E:D5:19:63:2B:47:87:51:30`, and its SHA-256. Google's sign-in
+  accepts the app only under a fingerprint registered there.
+- [ ] **The key and the config on the owner's machine and in the repository's secrets** (N2a), from the two
+  files the coordinator handed over, `debug.keystore` and `google-services.json`. Neither may be committed
+  (git ignores both places):
+  1. On the machine that builds the app: `debug.keystore` into `android/keystore/`, and
+     `google-services.json` into `android/app/`.
+  2. On GitHub, Settings → Secrets and variables → Actions → New repository secret, twice:
+     `ANDROID_DEBUG_KEYSTORE_B64`, the output of `base64 < debug.keystore` as one line (on Linux
+     `base64 -w0 < debug.keystore`), and `GOOGLE_SERVICES_JSON`, the whole content of
+     `google-services.json`.
+  3. Actions → Android → Run workflow on `main`. The run must show no notice about a missing secret; its APK
+     is the first with the shared key.
+- [ ] **The first APK with the account, on the g60** (N2a), once the secrets are there and the function is
+  deployed (the Firebase workflow, at the merge): pull the recordings worth keeping
+  (`android/README.md`, "Use"), uninstall the app, this once, since the key changed, and install the new
+  APK. Sign in with the account of the host, record a little over a minute, Stop, and leave the app open and
+  online until the line under the account says the files are sent. Nothing to send or write down: the
+  coordinator reads the events and the files. Then install the next CI build over it with
+  `adb install -r`: it must not ask for an uninstall, and must open signed in.
+
+**When the key changes** (a release key, or a new debug key), Google's sign-in refuses the app until the new
+key's fingerprints are added: `keytool -list -v -keystore <file> -alias <alias>` prints the SHA-1 and the
+SHA-256, and Firebase console → Project settings → Your apps → the Android app → Add fingerprint takes each.
+Then download `google-services.json` from that same page, since it names the fingerprints' clients, and replace
+it on the machine and in the secret, with the keystore's own secret if that is the one CI signs with.
+
 ## Later
 
 - [ ] Phase 2 rig: tripod + phone clamp, a lamp with a diffuser for the desk; the sofa

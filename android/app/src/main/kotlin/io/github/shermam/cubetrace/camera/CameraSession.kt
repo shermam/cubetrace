@@ -35,6 +35,8 @@ class RearCamera private constructor(
     val sensorOrientation: Int,
     /** `SENSOR_TIMESTAMP` counts on the phone's clock (`elapsedRealtimeNanos`). */
     val realtimeTimestamps: Boolean,
+    /** What the camera lists, the high-speed sizes with their ranges and the normal ranges, as one text. */
+    val listing: String,
 ) {
     companion object {
         /** The first camera facing back, which is the main one ("0" on the Moto g60); null of none. */
@@ -74,8 +76,14 @@ class RearCamera private constructor(
                 traits[CameraCharacteristics.SENSOR_ORIENTATION] ?: 90,
                 traits[CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE] ==
                     CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME,
+                (
+                    sizes.map { "${it.width}×${it.height} ${ranges(it.highSpeed)}" } +
+                        "normal 1920×1080 ${ranges(normal)}"
+                ).joinToString("; "),
             )
         }
+
+        private fun ranges(list: List<FpsRange>) = list.joinToString(" ") { "[${it.lower}, ${it.upper}]" }
     }
 }
 

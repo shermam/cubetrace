@@ -16,7 +16,7 @@ Object.assign(process.env, {
   QUOTA_FILES_PER_DAY: '400',
   MAX_FILE_BYTES: '512000000',
 });
-const { confirmUpload, signUpload } = await import('./index.js');
+const { confirmUpload, signDiagnosticUpload, signUpload } = await import('./index.js');
 
 const sessionId = '7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d';
 const data = {
@@ -25,9 +25,14 @@ const data = {
   files: [{ path: 'attempt.json', bytes: 10, contentType: 'application/json' }],
 };
 
-function request(uid?: string): CallableRequest {
+const diagnosticData = {
+  folder: '0a1b2c3d/soak-20261231-101500',
+  files: [{ name: 'soak-20261231-101500.csv', bytes: 10, contentType: 'text/csv' }],
+};
+
+function request(uid?: string, body: unknown = data): CallableRequest {
   return {
-    data,
+    data: body,
     auth: uid === undefined ? undefined : { uid, token: {}, rawToken: '' },
     rawRequest: {},
     acceptsStreaming: false,
@@ -46,9 +51,17 @@ describe('the deployed functions', () => {
     await expect(confirmUpload.run(request())).rejects.toMatchObject({
       code: 'unauthenticated',
     });
+    await expect(
+      signDiagnosticUpload.run(request(undefined, diagnosticData)),
+    ).rejects.toMatchObject({
+      code: 'unauthenticated',
+    });
   });
 
   it('fail each call, without failing to load, when the bucket is not configured', async () => {
+    await expect(signDiagnosticUpload.run(request('carol', diagnosticData))).rejects.toMatchObject({
+      code: 'internal',
+    });
     await expect(signUpload.run(request('carol'))).rejects.toMatchObject({ code: 'internal' });
     await expect(signUpload.run(request('carol'))).rejects.toMatchObject({ code: 'internal' });
   });

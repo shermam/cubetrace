@@ -12,4 +12,10 @@
     <string name="finishing">Finishing…</string>
     <string name="allow_camera">Allow the camera</string>
     <string name="camera_needed">This app is a camera: it needs the camera permission.</string>
+    <string name="no_account">No account in this build</string>
+    <string name="signed_in">Signed in</string>
+    <string name="signed_out">Signed out: the recordings\' reports stay on this phone</string>
+    <string name="sign_in">Sign in</string>
+    <string name="sign_out">Sign out</string>
+    <string name="send_diagnostics">Send diagnostics</string>
 </resources>

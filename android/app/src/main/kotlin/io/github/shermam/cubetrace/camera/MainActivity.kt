@@ -25,10 +25,13 @@ import android.widget.TextView
 import io.github.shermam.cubetrace.camera.core.CaptureMode
 import io.github.shermam.cubetrace.camera.core.EncoderChoice
 import io.github.shermam.cubetrace.camera.core.LockControl
+import io.github.shermam.cubetrace.camera.core.MinuteMeter
 import io.github.shermam.cubetrace.camera.core.Reading
 import io.github.shermam.cubetrace.camera.core.SoakReport
 import io.github.shermam.cubetrace.camera.core.SoakRow
 import io.github.shermam.cubetrace.camera.core.decimal
+import io.github.shermam.cubetrace.camera.core.fact
+import io.github.shermam.cubetrace.camera.core.stoppedFacts
 import io.github.shermam.cubetrace.camera.core.thermalName
 import java.io.File
 
@@ -39,7 +42,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     private lateinit var modeButton: Button
     private lateinit var lockButton: Button
     private lateinit var recordButton: Button
+    private lateinit var accountLine: TextView
+    private lateinit var signButton: Button
+    private lateinit var sendButton: Button
     private lateinit var settings: Settings
+    private lateinit var diagnostics: Diagnostics
     private lateinit var orientation: OrientationEventListener
 
     private var camera: RearCamera? = null
@@ -60,11 +67,21 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     private var trouble: String? = null
     private var deviceRotation = 0
 
+    /** What the events say of the capture: the encoder in use, null with the camera off, why it goes off. */
+    private var encoder: String? = null
+    private var offWhy: String? = null
+    private var minutes: MinuteMeter? = null
+    private var lockSaid = LockControl.Stage.UNLOCKED
+
+    /** One object, by which this screen knows whether the diagnostics still speak to it. */
+    private val accountChanged: () -> Unit = { showAccount() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A soak is half an hour without a touch, and a dark screen ends it.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         settings = Settings(this)
+        diagnostics = (application as CameraApp).diagnostics
         buildViews()
         orientation =
             object : OrientationEventListener(this) {
@@ -79,6 +96,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         super.onStart()
         started = true
         broken = false
+        diagnostics.setBackground(false)
+        diagnostics.onChange = accountChanged
+        showAccount()
         orientation.enable()
         if (granted()) {
             reconcile()
@@ -91,6 +111,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         started = false
         orientation.disable()
         reconcile()
+        // Closed with Back and opened again at once, the new screen starts before this one stops.
+        if (diagnostics.onChange === accountChanged) {
+            diagnostics.onChange = null
+            diagnostics.setBackground(true)
+        }
         super.onStop()
     }
 
@@ -118,7 +143,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         val wanted = started && granted() && !broken
         val running = engine
         when {
-            running != null && (!wanted || running.mode != mode || running.choice != choice(running.mode)) -> running.close()
+            running != null && (!wanted || running.mode != mode || running.choice != choice(running.mode)) -> {
+                if (offWhy == null) {
+                    offWhy =
+                        when {
+                            broken -> "error"
+                            !wanted -> "background"
+                            running.mode != mode -> "mode"
+                            else -> "encoder"
+                        }
+                }
+                running.close()
+            }
             running == null && wanted && surfaceReady -> open()
         }
         showButtons()
@@ -129,19 +165,19 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
             camera ?: try {
                 RearCamera.find(getSystemService(CameraManager::class.java))
             } catch (e: Exception) {
-                return onError("The cameras cannot be read: ${e.message}")
+                return onError("camera", "The cameras cannot be read: ${e.message}")
             }
         camera = rear
         val chosen = mode ?: rear?.modes?.firstOrNull()
         if (rear == null || chosen == null) {
-            return onError("This phone lists no rear camera of 1080p to record with.")
+            return onError("camera", "This phone lists no rear camera of 1080p to record with.")
         }
         mode = chosen
         try {
             engine = CaptureEngine(this, rear, chosen, choice(chosen), this).also(::attach)
             status.text = "${chosen.label}: opening the camera"
         } catch (e: RuntimeException) {
-            onError("The capture does not start: ${e.message}")
+            onError("camera", "The capture does not start: ${e.message}")
         }
     }
 
@@ -213,6 +249,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     }
 
     override fun onLock(stage: LockControl.Stage) {
+        // The steps on the way are the log's.
+        if (stage != lockSaid && (stage.settled || !stage.locked)) {
+            lockSaid = stage
+            diagnostics.record("recording.lock", "stage" to stage.fact)
+        }
         if (engine?.recording != true) {
             status.text = "${mode?.label}: " +
                 when (stage) {
@@ -232,19 +273,55 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         if (engine.recording) {
             stopping = true
             engine.stopRecording()
-        } else if (engine.record(deviceRotation)) {
+        } else {
+            val folder = engine.record(deviceRotation) ?: return showButtons()
+            sayRecording(engine, folder)
             status.text = "${engine.mode.label}: recording"
         }
         showButtons()
     }
 
+    private fun sayRecording(engine: CaptureEngine, folder: File) {
+        val mode = engine.mode
+        diagnostics.recording = true
+        minutes = MinuteMeter(mode.intervalNs)
+        diagnostics.record(
+            "recording.started",
+            "camera" to "phone-rear",
+            "segment" to "soak",
+            "codec" to encoder?.substringBefore(","),
+            "bitrate" to engine.choice.mbps * 1_000_000,
+            "width" to mode.width,
+            "height" to mode.height,
+            "fps" to mode.fps,
+            "folder" to folder.name,
+        )
+    }
+
     override fun onStreaming(encoder: String) {
+        this.encoder = encoder
+        offWhy = null
+        lockSaid = LockControl.Stage.UNLOCKED
+        engine?.mode?.let {
+            diagnostics.record(
+                "camera.on",
+                "mode" to it.label,
+                "width" to it.width,
+                "height" to it.height,
+                "fps" to it.fps,
+                "encoder" to encoder,
+                "batch" to it.burst,
+            )
+        }
         status.text = "${mode?.label}: ready\n$encoder"
         ready = true
         showButtons()
     }
 
     override fun onRow(row: SoakRow, droppedShare: Double, files: Int) {
+        minutes?.add(row, files, engine?.lockStage ?: LockControl.Stage.UNLOCKED)?.let {
+            diagnostics.record("recording.minute", it)
+        }
         val time = "${row.second / 60}:${(row.second % 60).toString().padStart(2, '0')}"
         status.text =
             listOf(
@@ -264,6 +341,16 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     }
 
     override fun onFinished(report: SoakReport, folder: File) {
+        minutes?.rest()?.let { diagnostics.record("recording.minute", it) }
+        minutes = null
+        val files = folder.listFiles().orEmpty()
+        val why = if (stopping) "person" else "background"
+        diagnostics.record(
+            "recording.stopped",
+            stoppedFacts(report, why, folder.name, files.size, files.sumOf { it.length() }),
+        )
+        diagnostics.queueRecording(folder)
+        diagnostics.recording = false
         stopping = false
         // What stopped it stays on the screen, over the report.
         status.text = (listOfNotNull(trouble, folder.path) + report.lines()).joinToString("\n")
@@ -272,13 +359,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     }
 
     override fun onRecordingError(message: String) {
+        diagnostics.error("recorder", message)
         stopping = engine?.recording == true
         if (stopping) trouble = message
         status.text = message
         showButtons()
     }
 
-    override fun onError(message: String) {
+    override fun onError(where: String, message: String) {
+        diagnostics.error(where, message)
         broken = true
         if (engine?.recording == true) trouble = message
         status.text = message
@@ -286,6 +375,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     }
 
     override fun onClosed() {
+        if (encoder != null) diagnostics.record("camera.off", "why" to (offWhy ?: "system"))
+        encoder = null
+        offWhy = null
         engine = null
         ready = false
         reconcile()
@@ -320,6 +412,29 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         modeButton.text = mode?.label.orEmpty()
         modeButton.isEnabled = granted() && !recording
         modeButton.visibility = if (mode == null) View.INVISIBLE else View.VISIBLE
+        // Google's sign-in opens over the app, which would end a recording.
+        signButton.isEnabled = !recording
+    }
+
+    private fun showAccount() {
+        val account = diagnostics.account
+        val signedIn = account.uid != null
+        accountLine.text =
+            listOfNotNull(
+                when {
+                    !account.available -> getString(R.string.no_account)
+                    signedIn -> account.email ?: getString(R.string.signed_in)
+                    else -> getString(R.string.signed_out)
+                },
+                diagnostics.lastSending,
+            ).joinToString("\n")
+        signButton.setText(if (signedIn) R.string.sign_out else R.string.sign_in)
+        signButton.visibility = if (account.available) View.VISIBLE else View.GONE
+        sendButton.visibility = if (signedIn) View.VISIBLE else View.GONE
+    }
+
+    private fun toggleAccount() {
+        if (diagnostics.account.uid == null) diagnostics.signIn(this) else diagnostics.signOut()
     }
 
     private fun reading(value: Reading) = "${number(value.median, 1)} / ${number(value.p95, 1)} ms"
@@ -354,9 +469,35 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
                 addView(lockButton)
                 addView(recordButton)
             }
+        accountLine =
+            TextView(this).apply {
+                setTextColor(Color.WHITE)
+                textSize = 14f
+            }
+        signButton = Button(this).apply { setOnClickListener { toggleAccount() } }
+        sendButton =
+            Button(this).apply {
+                setText(R.string.send_diagnostics)
+                setOnClickListener { diagnostics.sendLog() }
+            }
+        val account =
+            LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(Color.argb(140, 0, 0, 0))
+                setPadding(pad, 0, pad, 0)
+                addView(accountLine, LinearLayout.LayoutParams(0, WRAP, 1f))
+                addView(signButton)
+                addView(sendButton)
+            }
+        val top =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(account, LinearLayout.LayoutParams(MATCH, WRAP))
+                addView(status, LinearLayout.LayoutParams(MATCH, WRAP))
+            }
         val overlay =
             FrameLayout(this).apply {
-                addView(status, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+                addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
                 addView(buttons, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
                 // The app draws edge to edge: the text and the buttons keep off the system's bars.
                 setOnApplyWindowInsetsListener { view, insets ->

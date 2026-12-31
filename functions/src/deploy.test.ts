@@ -78,11 +78,15 @@ const parameters = [
 ];
 
 describe('the deploy', () => {
-  it('finds two callable functions in us-central1 that need no secret with the bucket on GCS', async () => {
+  it('finds three callable functions in us-central1 that need no secret with the bucket on GCS', async () => {
     const env = await dotenv();
     expect(env['BUCKET_PROVIDER']).toBe('gcs');
     const { endpoints, params } = await manifest(env);
-    expect(Object.keys(endpoints).sort()).toEqual(['confirmUpload', 'signUpload']);
+    expect(Object.keys(endpoints).sort()).toEqual([
+      'confirmUpload',
+      'signDiagnosticUpload',
+      'signUpload',
+    ]);
     for (const endpoint of Object.values(endpoints)) {
       expect(endpoint).toMatchObject({
         platform: 'gcfv2',
@@ -103,7 +107,7 @@ describe('the deploy', () => {
     }
   });
 
-  it('binds the R2 keys to both functions, and only then, with the bucket on R2', async () => {
+  it('binds the R2 keys to every function, and only then, with the bucket on R2', async () => {
     const { endpoints, params } = await manifest({ ...(await dotenv()), BUCKET_PROVIDER: 'r2' });
     for (const endpoint of Object.values(endpoints)) {
       expect(endpoint.secretEnvironmentVariables).toEqual([

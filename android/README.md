@@ -1,9 +1,11 @@
 # cubetrace camera (Android)
 
 A native camera for the desk rig, for the 120 frames a second that the browser's capture never gives
-on the Moto g60 (`docs/DEVICES.md`). This is its first step, N1 of `docs/PLAN.md`: **the capture
-alone**. It previews, records at the camera's best rate with every frame's time, and measures itself
-while it does (the soak). No sign-in, no network, no protocol: those are N2, and only if the soak passes.
+on the Moto g60 (`docs/DEVICES.md`). So far it is **the capture alone** (N1 of `docs/PLAN.md`): it
+previews, records at the camera's best rate with every frame's time, and measures itself while it does
+(the soak). Since N2a it signs in to the account of the web app and sends the evidence of each recording
+there by itself, so that nothing small is pulled off the phone by hand; the videos stay on it. It does not
+pair with a host yet: that is N2b.
 
 ## Build
 
@@ -19,6 +21,24 @@ The APK is `app/build/outputs/apk/debug/app-debug.apk`. The workflow `android.ym
 every push that touches `android/` and keeps the APK as the run's artifact `cubetrace-camera-debug`.
 Its version is the root `package.json`'s, and the commit it was built from goes into every file.
 
+### The shared key
+
+Two files make a build the project's own, and neither is in the repository (`.gitignore` names both):
+
+- `android/keystore/debug.keystore`, the key that signs every debug build of the project (the usual
+  password `android` and alias `androiddebugkey` of Android's debug keys). Android lets a build replace
+  another only when one key signed both, and Google's sign-in knows the app by this key's fingerprint,
+  which the Firebase project has.
+- `android/app/google-services.json`, the Firebase config of the app `io.github.shermam.cubetrace.camera`.
+
+On a machine they are files put there by hand; in CI `android.yml` writes them from the repository's secrets
+`ANDROID_DEBUG_KEYSTORE_B64` (the keystore in base64, one line) and `GOOGLE_SERVICES_JSON` (the file as it
+is). `docs/USER-ACTIONS.md` has the steps, and those for another key.
+
+Neither is needed to build. Without the keystore the machine's own debug key signs, so the build does not
+install over the project's, nor can it sign in. Without the config the app has no account: it says "No account
+in this build", records as ever, and sends nothing. CI says in the run's notices which of the two was missing.
+
 ## Install
 
 USB debugging on, the phone on a data cable (`docs/PLAN.md`, N0):
@@ -27,9 +47,53 @@ USB debugging on, the phone on a data cable (`docs/PLAN.md`, N0):
 adb install -r app-debug.apk
 ```
 
-`INSTALL_FAILED_UPDATE_INCOMPATIBLE` means the installed one was signed with another machine's debug key
-(each CI run has its own). Pull the recordings first, because uninstalling deletes them, then
-`adb uninstall io.github.shermam.cubetrace.camera` and install again.
+A build installs over the one before, recordings, settings and account kept, because one key signs them all
+("The shared key" above). **The first build with that key needs one uninstall**, since the builds of N1 were
+each signed with a key of their own: Android answers `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Pull the
+recordings first, because uninstalling deletes them, then
+`adb uninstall io.github.shermam.cubetrace.camera` and install again. The same answer later means that one of
+the two builds was made without the shared key.
+
+## Sign in
+
+**Sign in**, at the top of the screen, opens Google's own sheet: choose the account the host is signed in to,
+since the evidence, and later the pairing, are the account's. The line beside it then shows the account's
+email, and the phone stays signed in across starts and updates until **Sign out**. The button rests while a
+recording runs, because the sheet opens over the app and leaving the app ends a recording.
+
+Recording never waits for the account. Signed out, the app records as before: a recording's small files wait
+in its folder and go after the next sign-in, whenever it comes, while the events wait only in memory, the
+last 500, and are lost when the app is closed. If the sign-in fails, the line says why, and so does
+the log. "Not signed in" is what Google reports as cancelled: the sheet closed by you, but also refusals of its
+own, such as "Account reauth failed". Such a message, or an error that names the developer or the
+configuration, usually means that the build was not signed with the shared key.
+
+## What leaves the phone, and what never does
+
+Signed in, the app sends two things, both to the account's own space, and both by itself:
+
+- **Events** (`docs/DIAGNOSTICS.md`, "The native app's evidence"): facts such as the app's start, the camera
+  on, a recording's start, each of its minutes and its verdict, and errors. They carry the phone's name, its
+  model and the first eight digits of an id made at the installation.
+- **Each recording's small files**, once it is over: its CSV, its log with the report, its frames files, and
+  the app's own log of that start, copied into the folder as `log-<start>.txt`. They go to
+  `users/<account>/diagnostics/<installation>/soak-<start>/` in the project's bucket. The line under the
+  account says when they are there. A `pending.json` in the folder lists what has not been sent yet: it goes
+  on at the next start, at the next sign-in, when the app comes back to the screen and when the network
+  returns. No file is sent while a recording
+  runs, so that the encoder shares nothing with an upload; one under way stops, and that file begins again.
+
+A recording whose app died before finishing it (a crash, the system ending the process) is found at the next
+start and sent as the others are, with what files it has: the CSV and the log up to the last second, and the
+frames files of the minutes already closed. The log beside them is that of the start that recorded it, where
+the end is, or of this start when that one is no longer kept.
+
+**Send diagnostics** sends the log of this start now, without a recording, as `app-<start>`: for when the app
+does something wrong and there is no recording to show it.
+
+**The videos never leave the phone**: `adb pull` is still how to get them (below). Nor does a picture, the
+whole installation id, or the account's email, which is on the screen and in no log, event or file; what looks
+like an email or a MAC address is cut out of an event's texts.
 
 ## Use
 
@@ -48,6 +112,8 @@ Each recording is a folder, `soak-<start>`, in the app's own storage:
 | `phone-rear.soak.000.frames.json`, … | its frames' times, `docs/DATA-MODEL.md` §9 |
 | `soak-<start>.csv` | the meter, a row a second |
 | `soak-<start>.log` | the phone, the camera, the encoder chosen and why, the exposure every 20 s, and the report |
+| `log-<start>.txt` | the app's own log of that start, up to the recording's end (with an account in the build) |
+| `pending.json` | while there: what of the small files is still to be sent |
 
 ```
 adb pull /sdcard/Android/data/io.github.shermam.cubetrace.camera/files/soaks
@@ -61,7 +127,8 @@ to say so, and the log does.
 A 1080p120 recording takes about 90 MB a minute, 2.7 GB for a soak; it stops by itself when under
 300 MB are free.
 
-The milestones and errors are in logcat too, which is the quickest way to see a run:
+The milestones and errors are in the app's log, `files/logs/log-<start>.txt` beside `files/soaks`, one a start (at
+most 5 MB each, the last 20 kept), and in logcat too, which is the quickest way to see a run:
 
 ```
 adb logcat -s cubetrace
@@ -102,7 +169,8 @@ locked" if the lens goes a quarter of a dioptre away.
    where it is solved; other apps closed, the case as in a session.
 2. Mode **1080p120**, Record, **a little over 30 minutes**. Solve during it, a few fast bursts (10 turns a second)
    among the solves. Then Stop, and wait for the report.
-3. Pull the folder. The same with **720p240** (ten minutes are enough to compare) once the phone is cool.
+3. Signed in, leave the phone online until the line at the top says that the folder's files are sent; for the
+   picture, pull the folder. The same with **720p240** (ten minutes are enough to compare) once the phone is cool.
 
 It passes when:
 
