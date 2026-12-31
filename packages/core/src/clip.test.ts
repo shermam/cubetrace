@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import type { VideoClip } from './attempt';
-import { anchoredMotionLag, clipHostMs, clipLagMs, clipSeconds } from './clip';
+import {
+  NATIVE_PLATFORM,
+  anchoredMotionLag,
+  clipHostMs,
+  clipLagMs,
+  clipSeconds,
+  sensorTimed,
+} from './clip';
 import type { CameraClock } from './session';
 
 function clip(firstFrameHostMs: number, syncResidualMs: number | null): VideoClip {
@@ -74,5 +81,36 @@ describe('anchoredMotionLag', () => {
     expect(anchoredMotionLag(90, before)).toBeNull();
     // A remote camera's entry before its check: its clock sync alone.
     expect(anchoredMotionLag(90, { ...check, clapperboardSamples: 0 })).toBeNull();
+  });
+
+  it('takes 0 for the peak a check did not find where the sensor times the frames (N4)', () => {
+    // The daylight session of 2026-12-31: phone-rear's check, and one of its solve clips.
+    const native = { ...check, offsetMs: -30, motionPeakAtCheckMs: null };
+    expect(anchoredMotionLag(1.9, native)).toBeNull();
+    expect(anchoredMotionLag(1.9, native, true)).toBe(-28.1);
+    expect(anchoredMotionLag(-9.2, native, true)).toBe(-39.2);
+    // The night's check had one, which stays the anchor.
+    const night = { ...check, offsetMs: -40.3, motionPeakAtCheckMs: -3.7 };
+    expect(anchoredMotionLag(-0.8, night, true)).toBe(-37.4);
+    // No peak, or no check, is still no lag.
+    expect(anchoredMotionLag(null, native, true)).toBeNull();
+    expect(anchoredMotionLag(1.9, { ...native, clapperboardSamples: 0 }, true)).toBeNull();
+    expect(anchoredMotionLag(1.9, undefined, true)).toBeNull();
+  });
+});
+
+describe('sensorTimed', () => {
+  const remote = (platform: string) => ({ remote: { label: 'moto g(60)', platform, model: null } });
+  const latency = (basis: 'capture-time' | 'timestamp') => ({
+    captureLatencyMs: { p50: 18.6, p95: 32.1, basis },
+  });
+
+  it('is of the native camera whose frames have the time of their sensor, and of no browser', () => {
+    expect(sensorTimed(latency('capture-time'), remote(NATIVE_PLATFORM))).toBe(true);
+    expect(sensorTimed({ captureLatencyMs: null }, remote(NATIVE_PLATFORM))).toBe(false);
+    expect(sensorTimed(latency('timestamp'), remote(NATIVE_PLATFORM))).toBe(false);
+    expect(sensorTimed(latency('capture-time'), remote('Android'))).toBe(false);
+    expect(sensorTimed(latency('capture-time'), {})).toBe(false);
+    expect(sensorTimed(latency('capture-time'), undefined)).toBe(false);
   });
 });

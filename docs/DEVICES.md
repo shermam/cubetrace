@@ -373,6 +373,7 @@ facts of the pairing's events, the medians over its minutes with the range or th
 | ThinkPhone paired to the MacBook Pro 2021, the owner's home Wi-Fi | 2026-10-04, the coordinator from the diagnostics events (20.7 minutes paired, 18 attempts, 36 cuts) | the least of the window 5.4 to 8.5 ms; the window's median and 95th percentile not recorded before T4.2b | 238 to 245 ms behind the laptop's, moving by about 7 ms over the 20 minutes (a few ppm) | with the band of T4.0 to T4.2: 2 to 14 samples kept of 60 at the cuts (7 at the median), their residuals' 95th percentile 0.7 to 1.7 ms; converged twice and withdrawn twice, 10 of the 36 cuts converged (on 2026-10-03, two pairings of 12 and 4 minutes never converged: issue #61) | 1.8 s at the median and 8.0 s at most, for clips of 12.9 MB at the median, at 7.0 MB/s at the median | none: no sync check of a phone's camera before T4.3 | not noted |
 | ThinkPhone paired to the MacBook Pro 2021, the owner's home Wi-Fi, after T4.3 (build 0.4.0) | 2026-10-05, the coordinator from the diagnostics events (three pairings, the first of 21.2 minutes ended by New session; 62 attempts, 124 cuts and clips) | the least kept 5.1 ms (4.7 to 5.9); the window's median 8.3 ms (6.9 to 14.4), its 95th percentile 49 ms (29 to 92) | −420.6 ms at the first record, −417.1 ms thirteen minutes later (the phone's clock gains about 4.5 ppm on the laptop's); `driftPpm` 4.7 over the minutes (−1.8 to 9.1) | converged 11 s after pairing; never withdrawn; the longest stretch 21.0 minutes, the whole first pairing; the window 60 samples (22 to 80), 47% kept (17 to 60%), 28 kept (10 to 39), spread 0.89 ms (0.49 to 1.36); 0 of 124 cuts before convergence, every margin 500 ms | 1.39 s at the median, 2.16 s at the 90th percentile, 5.65 s at most, for clips of 11.3 MB at the median (1.5 GB in 129 clips); 8.4 MB/s at the median (1.7 to 10.3); no transfer resumed | no sync check of the phone yet (its clips carry no lag); the laptop's own that session: 53 ms ± 47 | not noted |
 | Moto g60 with the native app at 1080p120, paired to the laptop, the owner's Wi-Fi | 2026-12-31 03:23 to 03:36 UTC, the coordinator from the events and the attempts' files (12 min 23 s, 8 solves, 16 cuts and clips, session `6c1de904`) | 31 ms at its least; the window's median 63 to 141 ms, its 95th percentile 190 to 270 | counted from the phone's boot, so about −1.8 × 10¹² ms; it held within 0.2 ms over the session | paired in 1.8 s by the typed code; 10 to 20 kept of 60 (17 to 34%); converged and withdrawn 14 times on T4.2b's terms, three attempts' cuts sent with `converged` false: N3 holds a convergence (`docs/RTC.md` §4) | all 16 in, none late or truncated: the cut answered 2.4 to 15 s after its window, then 1.55 to 2.47 MB/s (2.1 at the median): 13 s for the 30 MB of a 20 s solve, 21 s for the 45 MB of attempt 2 | −40.3 ms ± 63 by its check, −37.4 at the median of its solve clips (below); the laptop's own cameras that session: `laptop` 56.8 ± 24.5 (6 of 16 matched), `laptop-2` 22.8 ± 39.5 (11 of 13) | 12 minutes only: the battery 34.3 to 38.2 °C on the charger, the thermal status `none` throughout |
+| Two Moto g60s with the native app at 1080p120 (4daa202), paired to the laptop (0.6.0) at once, the owner's Wi-Fi | 2026-12-31 18:23 to 18:54 UTC, by daylight, the coordinator from the events (35 solves in 38 attempts, 70 cuts and clips of each phone, session `3b2f2620`) | 4.8 and 5.6 ms at their least; the window's median 60 and 71 ms at the median of the minutes, its 95th percentile up to 0.6 s and, for `phone-rear-2`, some seconds while clips went | each from its own boot; within 0.1 ms and 4 ms over the 30 minutes | withdrawn 5 and 7 times, for seconds each, on spreads of 7 to 30 ms (N3's hold; 14 times in 12 minutes before it) | all 140 in, none late or truncated. `phone-rear`: 6.2 s at the median, 20 s at most, at 4.1 MB/s; `phone-rear-2`: 9.0 s, 41 s at most, at 3.5 MB/s, its cuts answered up to 42 s after their window, since a phone sends one clip at a time and the two share the Wi-Fi | `phone-rear` −30.0 ± 43 (10 of 14 matched), `phone-rear-2` −28.4 ± 35 (10 of 11); `laptop` 54.1 ± 24, `laptop-2` −6.6 ± 29 | on their chargers: `phone-rear` 39.4 to 42.7 °C, `phone-rear-2` 35.5 to 54.8 °C, rising all along; the thermal status `none` on both |
 
 The live preview's cost on the phone (T4.3: a fifth of the camera's resolution, at most 300 kbps and
 15 fps, beside the recording), from the spans with and without it:
@@ -403,6 +404,19 @@ spread is the preview's, which a high-speed session gives at 30 fps (`frameInter
 in that check), not the clips'. Each solve clip's `motionLagMs` is the finer number, the one `cubetrace-ml` prefers;
 its median was within 3 ms of the check's.
 
+By daylight the two phones' checks found no motion peak, which the solve clips' lags are anchored to (why:
+`docs/DATA-MODEL.md` §6), so that session's clips have a `motionPeakMs` and no `motionLagMs`. Their peaks are where
+the night's were, at the turns themselves:
+
+| Recording | Solve clips with a peak | `motionPeakMs`, median (range) | Its check's lag, and peak |
+|---|---|---|---|
+| `6c1de904`, `phone-rear`, at night | 7 of 8 | −0.8 ms (−16.4 to 1.7) | −40.3 ± 63, at −3.7 |
+| `3b2f2620`, `phone-rear`, by day | 22 of 35 | −1.8 ms (−29.1 to 15.3) | −30.0 ± 43, none |
+| `3b2f2620`, `phone-rear-2`, by day | 21 of 35 | −1.2 ms (−32.7 to 8.3) | −28.4 ± 35, none |
+
+So since N4 0 stands for the peak that a native camera's check did not find (`docs/DATA-MODEL.md` §7): by that rule the
+day's clips lag −32 and −30 ms at the median.
+
 What the recording cost the phone in that session (from `recording.minute`, `preview.stopped` and the clips):
 
 | Native app on the Moto g60, 1080p120 | 2026-12-31, 12 min 23 s paired, at night |
@@ -413,6 +427,17 @@ What the recording cost the phone in that session (from `recording.minute`, `pre
 | A picture of the preview read back for the motion (64 × 36) | 2.9 ms |
 | A thumbnail for the host, every 2 s, median / p95 | 2.1 / 4.6 ms |
 | Battery, on the charger | 34.3 to 38.2 °C; the thermal status `none` |
+
+**The heat, and what does not say it.** By daylight (2026-12-31, 1080p120, paired, on the charger) one g60's battery
+went from 35.5 to 54.8 °C in 27 minutes, past 45 °C after six, while the other's stayed under 43. Android's thermal status
+was `none` on both the whole time, so it is no measure of this phone's heat, and since N4 the app takes the battery's own:
+hot from 45 °C, on its screen and on the host's line. The hot one dropped no more frames for it, and its latencies did not
+move (p95 84 to 86 ms from the sensor to the encoder's output); it lost 27% of its charge in those 30 minutes though it was
+on its charger, which the other did not.
+
+**The storage stops now and then.** The other g60's writes into the ring waited 0.7 to 1.7 s five times in the first 14
+minutes, around the copying of the clips, which until N4 cost it 208 frames (`android/README.md`, "The frames lost while
+paired").
 
 ## Control quirks
 

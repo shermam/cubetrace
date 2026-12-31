@@ -39,6 +39,23 @@ export const REAR_CONTROLS: CameraControls = {
   torch: true,
 };
 
+/** The native camera's (android/): its Lock as a manual focus, and its two capture modes (N4). */
+const NATIVE_CONTROLS: CameraControls = {
+  exposureModes: ['continuous'],
+  exposureTime: null,
+  iso: null,
+  focusModes: ['continuous', 'manual'],
+  focusDistance: null,
+  whiteBalanceModes: ['continuous'],
+  colorTemperature: null,
+  zoom: null,
+  torch: false,
+  modes: [
+    { id: '1080p120', width: 1920, height: 1080, fps: 120 },
+    { id: '720p240', width: 1280, height: 720, fps: 240 },
+  ],
+};
+
 /** The MacBook's FaceTime camera: no control at all. */
 const NO_CONTROLS: CameraControls = {
   exposureModes: [],
@@ -131,6 +148,7 @@ export const MESSAGES: readonly Message[] = [
     sharpness: 41.2,
     battery: { level: 0.83, charging: true },
     thermal: 'ok',
+    batteryCelsius: null,
     pressure: 'fair',
     pressureSource: 'thermals',
     pendingClips: 2,
@@ -146,6 +164,7 @@ export const MESSAGES: readonly Message[] = [
     sharpness: 12.5,
     battery: { level: 0.09, charging: false },
     thermal: 'throttled',
+    batteryCelsius: 54.8,
     pressure: 'critical',
     pressureSource: 'cpu',
     pendingClips: 0,
@@ -161,6 +180,7 @@ export const MESSAGES: readonly Message[] = [
     sharpness: null,
     battery: null,
     thermal: null,
+    batteryCelsius: null,
     pressure: null,
     pressureSource: null,
     pendingClips: 0,
@@ -400,6 +420,24 @@ export const MESSAGES: readonly Message[] = [
   { type: 'controls', controls: NO_CONTROLS, values: {}, applied: {}, drift: [], remoteMs: 1 },
   { type: 'set-controls', values: { focusMode: 'manual', focusDistance: 0.35 } },
   { type: 'set-controls', values: { torch: true } },
+  {
+    type: 'controls',
+    controls: NATIVE_CONTROLS,
+    values: {
+      exposureMode: 'continuous',
+      focusMode: 'continuous',
+      whiteBalanceMode: 'continuous',
+      mode: '720p240',
+    },
+    applied: {
+      exposureMode: 'continuous',
+      focusMode: 'continuous',
+      whiteBalanceMode: 'continuous',
+    },
+    drift: [],
+    remoteMs: 2_153_004.5,
+  },
+  { type: 'set-controls', values: { mode: '720p240' } },
   { type: 'set-controls', reset: true },
   {
     type: 'controls-failed',
@@ -431,6 +469,8 @@ function cutDoneWith(changes: Record<string, unknown>): string {
     },
   });
 }
+
+const SIZE = { width: 1280, height: 720, fps: 240 };
 
 /** Text frames that are no message of the protocol: what each is, the frame, and what the refusal says. */
 export const REFUSED: readonly (readonly [what: string, frame: string, says: RegExp])[] = [
@@ -747,6 +787,17 @@ export const REFUSED: readonly (readonly [what: string, frame: string, says: Reg
   ],
   ['a sync-start without an id', '{"type": "sync-start"}', /id must be an integer ≥ 0/],
   [
+    'a state whose battery temperature is text',
+    JSON.stringify({
+      type: 'state',
+      remoteMs: 1,
+      recording: true,
+      pendingClips: 0,
+      batteryCelsius: 'hot',
+    }),
+    /batteryCelsius must be a number/,
+  ],
+  [
     'a sync-motion whose frames are not a list',
     '{"type": "sync-motion", "id": 1, "frames": {}}',
     /frames must be an array/,
@@ -853,6 +904,54 @@ export const REFUSED: readonly (readonly [what: string, frame: string, says: Reg
     'a controls whose torch is text',
     controlsWith({ controls: { ...REAR_CONTROLS, torch: 'on' } }),
     /torch must be true or false/,
+  ],
+  [
+    'a controls of too many capture modes',
+    controlsWith({
+      controls: {
+        ...REAR_CONTROLS,
+        modes: Array.from({ length: 9 }, (_, k) => ({ id: `m${String(k)}`, ...SIZE })),
+      },
+    }),
+    /modes must hold at most 8 modes, got 9/,
+  ],
+  [
+    'a controls whose capture mode has an id too long',
+    controlsWith({ controls: { ...REAR_CONTROLS, modes: [{ id: 'm'.repeat(33), ...SIZE }] } }),
+    /A mode's id must be a text of 1 to 32 characters/,
+  ],
+  [
+    'a controls that lists a capture mode twice',
+    controlsWith({
+      controls: {
+        ...REAR_CONTROLS,
+        modes: [
+          { id: '720p240', ...SIZE },
+          { id: '720p240', ...SIZE },
+        ],
+      },
+    }),
+    /modes lists 720p240 twice/,
+  ],
+  [
+    'a controls whose capture mode has no size',
+    controlsWith({ controls: { ...REAR_CONTROLS, modes: [{ id: '720p240', fps: 240 }] } }),
+    /width must be an integer ≥ 1/,
+  ],
+  [
+    'a controls whose capture mode has no frame',
+    controlsWith({ controls: { ...REAR_CONTROLS, modes: [{ id: 'x', ...SIZE, fps: 0 }] } }),
+    /fps must be above 0/,
+  ],
+  [
+    'a controls whose drift is of the capture mode',
+    controlsWith({ drift: [{ name: 'mode', expected: '1080p120', actual: '720p240' }] }),
+    /name must be one of exposureMode/,
+  ],
+  [
+    'a set-controls whose capture mode is a number',
+    '{"type": "set-controls", "values": {"mode": 240}}',
+    /values.mode is not a value of mode, got 240/,
   ],
   [
     'a controls whose values hold a mode of no protocol',

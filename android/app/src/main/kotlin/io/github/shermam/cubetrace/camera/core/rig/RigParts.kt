@@ -1,5 +1,6 @@
 package io.github.shermam.cubetrace.camera.core.rig
 
+import io.github.shermam.cubetrace.camera.core.CaptureMode
 import io.github.shermam.cubetrace.camera.core.LockControl
 import io.github.shermam.cubetrace.camera.core.PictureMeter
 import io.github.shermam.cubetrace.camera.core.Samples
@@ -249,15 +250,26 @@ class RigPreview(
  * The camera's controls as the host sees and sets them (docs/RTC.md §11). A high-speed session has its
  * exposure, focus and white balance in auto, and the one thing it takes is the app's Lock, which holds the
  * three together: that is what the focus set to manual does here, and automatic, or Reset to auto, undoes it.
- * Any other change is answered `controls-failed`.
+ *
+ * The capture mode is one too: the camera is closed and opened again in it, and what answers the host is the
+ * `controls` of the camera it opened, after its hello. Until then nothing else is reported, and any change asked
+ * for is refused. Any other control is answered `controls-failed`.
  */
 class RigControls(
     private val scheduler: Scheduler,
     /** The camera streams. */
     private val cameraOn: () -> Boolean,
+    /** The modes the camera offers, and the id of the one it is in; null with the camera off. */
+    private val modes: () -> List<CaptureMode>,
+    private val mode: () -> String?,
     private val setLocked: (Boolean) -> Unit,
+    /** Opens the camera again in the mode of this id: [onCamera] follows, or [onSwitchFailed]. */
+    private val setMode: (String) -> Unit,
 ) : LinkPart {
     private var channel: Channel? = null
+
+    /** The camera is on its way from one mode to another. */
+    private var switching = false
     private var stage = LockControl.Stage.UNLOCKED
 
     /** The last lock asked for: the stage follows a moment later. */
@@ -292,18 +304,54 @@ class RigControls(
     fun onCamera() {
         stage = LockControl.Stage.UNLOCKED
         wanted = false
+        // Off on the way to the other mode, it is not there yet.
+        if (cameraOn()) switching = false
+        report(always = true)
+    }
+
+    /** The mode is being changed, from the phone's own button. */
+    fun onSwitch() {
+        switching = true
+    }
+
+    /** A change asked for came while the phone's own is under way, which goes on. */
+    fun onSwitchRefused(why: String) = fail(why)
+
+    /**
+     * The camera did not open in the mode asked for, or opened and gave no frame, which is found out seconds
+     * after [onCamera] told the host of the new mode: so the host is told in either case.
+     */
+    fun onSwitchFailed(why: String) {
+        switching = false
+        fail(why)
         report(always = true)
     }
 
     private fun set(message: Control) {
+        if (switching) return fail("The phone is changing its mode: wait until its camera is back.")
         if (!cameraOn()) return fail("The phone's camera is not on.")
         if (message.fields["reset"] == true) {
             lock(false)
             return report(always = true)
         }
+        val values = message.map("values")
+        val asked = values["mode"] as String?
+        if (asked != null && asked != mode()) {
+            return when {
+                modes().none { it.id == asked } ->
+                    fail("The phone has no mode $asked: it has ${modes().joinToString { it.id }}.")
+                values.size > 1 -> fail("A change of the mode goes alone: the camera opens with its controls in auto.")
+                else -> {
+                    switching = true
+                    setMode(asked)
+                }
+            }
+        }
         val refused = ArrayList<String>()
-        for ((name, value) in message.map("values")) {
+        for ((name, value) in values) {
             when {
+                // The one it is in.
+                name == "mode" -> Unit
                 name == "focusMode" && value == "manual" -> lock(true)
                 name == "focusMode" && value == "continuous" -> lock(false)
                 // What it is in already.
@@ -332,7 +380,8 @@ class RigControls(
 
     private fun report(always: Boolean) {
         val channel = channel ?: return
-        if (!cameraOn()) return
+        // On the way to another mode, what the camera was is no news, and the host waits for what it will be.
+        if (switching || !cameraOn()) return
         val body = body()
         if (!always && body == sent) return
         sent = body
@@ -342,7 +391,7 @@ class RigControls(
     private fun body(): Map<String, Any?> {
         // The camera answered neither way of holding its focus: the exposure and the white balance alone are held.
         val failed = wanted && stage == LockControl.Stage.NOT_HELD
-        val applied = modes(focus = if (wanted) "manual" else "continuous")
+        val applied = held(focus = if (wanted) "manual" else "continuous")
         return mapOf(
             "controls" to
                 mapOf(
@@ -355,8 +404,13 @@ class RigControls(
                     "colorTemperature" to null,
                     "zoom" to null,
                     "torch" to false,
+                    "modes" to
+                        modes().take(Protocol.MAX_CAPTURE_MODES).map {
+                            mapOf("id" to it.id, "width" to it.width, "height" to it.height, "fps" to it.fps)
+                        },
                 ),
-            "values" to if (failed) modes("continuous") else applied,
+            "values" to (if (failed) held("continuous") else applied) +
+                listOfNotNull(mode()?.let { "mode" to it }),
             "applied" to applied,
             "drift" to
                 if (failed) {
@@ -368,7 +422,7 @@ class RigControls(
     }
 
     /** `none` is a control that neither adjusts itself nor holds a value given: a locked one. */
-    private fun modes(focus: String): Map<String, Any?> {
+    private fun held(focus: String): Map<String, Any?> {
         val others = if (wanted) "none" else "continuous"
         return mapOf("exposureMode" to others, "focusMode" to focus, "whiteBalanceMode" to others)
     }

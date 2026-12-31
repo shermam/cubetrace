@@ -230,7 +230,24 @@ export interface CameraControls {
   readonly colorTemperature: ControlRange | null;
   readonly zoom: ControlRange | null;
   readonly torch: boolean;
+  /**
+   * The capture modes to choose from (docs/PLAN.md N4), which the native camera app offers: a size at
+   * a frame rate each. Absent for a browser's camera, whose mode is its constraints'.
+   */
+  readonly modes?: readonly CaptureModeOption[];
 }
+
+/** A capture mode a camera offers: its id (`1080p120`), and what it records. */
+export interface CaptureModeOption {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+  readonly fps: number;
+}
+
+/** The most capture modes a camera lists, and the most characters of a mode's id. */
+export const MAX_CAPTURE_MODES = 8;
+export const MAX_CAPTURE_MODE_ID = 32;
 
 /** The metering modes, in the order the controls list them: continuous, single-shot, manual, none. */
 export const METERING_MODES: readonly MeteringMode[] = [
@@ -285,7 +302,8 @@ export function hasControls(controls: CameraControls): boolean {
     controls.whiteBalanceModes.length > 0 ||
     controls.colorTemperature !== null ||
     controls.zoom !== null ||
-    controls.torch
+    controls.torch ||
+    (controls.modes ?? []).length > 0
   );
 }
 
@@ -316,9 +334,15 @@ export interface ControlValues {
   readonly colorTemperature?: number;
   readonly zoom?: number;
   readonly torch?: boolean;
+  /**
+   * The id of the camera's capture mode, one of its `CameraControls.modes` (N4). No `ControlName`: it
+   * is no constraint of a track, it is never kept for a camera, and what the phone reports of it is
+   * the truth, so that the watchdog has nothing to hold it to.
+   */
+  readonly mode?: string;
 }
 
-export type ControlName = keyof ControlValues;
+export type ControlName = Exclude<keyof ControlValues, 'mode'>;
 
 /** A value of one control: a mode, a number in the control's units, or the torch. */
 export type ControlValue = MeteringMode | number | boolean;
@@ -391,8 +415,11 @@ export function controlValuesOf(settings: object): ControlValues {
   return values as ControlValues;
 }
 
-/** Whether `value` is a value of the control `name`. */
-export function isControlValue(name: ControlName, value: unknown): boolean {
+/** Whether `value` is a value of the control `name`, or, for `mode`, the id of a capture mode. */
+export function isControlValue(name: ControlName | 'mode', value: unknown): boolean {
+  if (name === 'mode') {
+    return typeof value === 'string' && value !== '' && value.length <= MAX_CAPTURE_MODE_ID;
+  }
   if (MODE_CONTROLS.has(name)) {
     return METERING_MODES.includes(value as MeteringMode);
   }

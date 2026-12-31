@@ -30,6 +30,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** The battery's temperature in a battery broadcast, which has it in tenths of a degree; null when it does not say. */
+fun batteryCelsius(broadcast: Intent?): Double? =
+    broadcast
+        ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        ?.takeIf { it != Int.MIN_VALUE }
+        ?.let { it / 10.0 }
+
 /**
  * The capture in one mode, from the camera's opening to its closing: the preview's pipeline, the
  * encoder and the camera's session, and a recorder while Record is on. Used from the main thread, on
@@ -234,12 +241,7 @@ class CaptureEngine(
             } else {
                 null
             }
-        // The last battery broadcast, which the system keeps: tenths of a degree.
-        val tenths =
-            context
-                .registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
-        val celsius = tenths?.takeIf { it != Int.MIN_VALUE }?.let { it / 10.0 }
+        val celsius = batteryCelsius(context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
         return SoakRecorder.PhoneState(thermal, headroom, batteryPercent(), celsius)
     }
 

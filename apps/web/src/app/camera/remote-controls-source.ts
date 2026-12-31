@@ -21,6 +21,12 @@ import type { ControlsSource } from './controls-source';
 export const SET_CONTROLS_TIMEOUT_MS = 3000;
 
 /**
+ * How long a change of the phone's capture mode waits for its answer (N4), ms: the phone ends its
+ * recording, closes its camera and opens it again, some two seconds, and says hello before it answers.
+ */
+export const SET_MODE_TIMEOUT_MS = 10_000;
+
+/**
  * How long after the hellos (or a hello with a camera) the host waits for the phone's first
  * `controls`, ms; a phone that sends none by then runs a build without remote controls (0.4.0).
  */
@@ -58,6 +64,8 @@ export interface RemoteControlsOptions {
 /** A change in flight: what was sent, when, and how its wait ends. */
 interface Pending {
   readonly set: readonly string[];
+  /** The capture mode asked for (N4); null for any other change. */
+  readonly mode: string | null;
   readonly sentMs: number;
   readonly timer: unknown;
   readonly done: () => void;
@@ -71,8 +79,10 @@ interface Pending {
  * until the phone's answer, `controls` (it applied it) or `controls-failed` (`error` says why), or
  * {@link SET_CONTROLS_TIMEOUT_MS} (`error`: "The phone did not answer."); each outcome goes to the
  * diagnostics (`remote.controls`). A phone that sends no `controls` within {@link CONTROLS_WAIT_MS}
- * of the hellos runs a build without remote controls (`state` `unsupported`). The source lives as
- * long as the phone's row, across its reconnections (`attach` per connection).
+ * of the hellos runs a build without remote controls (`state` `unsupported`). A change of the capture
+ * mode (N4) is answered by the `controls` that say the new one, after the hellos of the camera closed
+ * and opened again, and waits {@link SET_MODE_TIMEOUT_MS}. The source lives as long as the phone's row,
+ * across its reconnections (`attach` per connection).
  */
 export class RemoteControlsSource implements ControlsSource {
   private readonly reportSignal = signal<ControlsReport | null>(null);
@@ -95,6 +105,8 @@ export class RemoteControlsSource implements ControlsSource {
   private offs: (() => void)[] = [];
   private pending: Pending | null = null;
   private waitTimer: unknown = null;
+  /** The phone's last hello had a camera. */
+  private hasCamera = false;
 
   constructor(private readonly options: RemoteControlsOptions) {}
 
@@ -124,7 +136,11 @@ export class RemoteControlsSource implements ControlsSource {
 
   /** The phone's hello again (its camera changed): the controls awaited when it has one. */
   cameraChanged(hasCamera: boolean): void {
+    this.hasCamera = hasCamera;
     if (!hasCamera) {
+      if (this.pending !== null && this.pending.mode !== null) {
+        return; // Closed to be opened in the mode asked for: the panel stays, waiting.
+      }
       this.clearWait();
       this.reportSignal.set(null);
       this.stateSignal.set('no-camera');
@@ -144,6 +160,10 @@ export class RemoteControlsSource implements ControlsSource {
 
   set(name: ControlName, value: ControlValue): Promise<void> {
     return this.send({ type: 'set-controls', values: { [name]: value } }, [name]);
+  }
+
+  setCaptureMode(id: string): Promise<void> {
+    return this.send({ type: 'set-controls', values: { mode: id } }, ['mode'], id);
   }
 
   reset(): Promise<void> {
@@ -180,7 +200,11 @@ export class RemoteControlsSource implements ControlsSource {
     }
   }
 
-  private send(message: SetControls, set: readonly string[]): Promise<void> {
+  private send(
+    message: SetControls,
+    set: readonly string[],
+    mode: string | null = null,
+  ): Promise<void> {
     const link = this.link;
     if (link === null || !link.open) {
       this.errorSignal.set('The phone is not connected.');
@@ -190,12 +214,15 @@ export class RemoteControlsSource implements ControlsSource {
       return Promise.resolve(); // One change at a time: the panel waits for the answer.
     }
     return new Promise<void>((resolve) => {
-      const timer = this.options.timers.setTimeout(() => {
-        if (this.pending?.timer === timer) {
-          this.answered('no-answer', NO_ANSWER_TEXT);
-        }
-      }, SET_CONTROLS_TIMEOUT_MS);
-      this.pending = { set, sentMs: this.options.timers.now(), timer, done: resolve };
+      const timer = this.options.timers.setTimeout(
+        () => {
+          if (this.pending?.timer === timer) {
+            this.answered('no-answer', NO_ANSWER_TEXT);
+          }
+        },
+        mode === null ? SET_CONTROLS_TIMEOUT_MS : SET_MODE_TIMEOUT_MS,
+      );
+      this.pending = { set, mode, sentMs: this.options.timers.now(), timer, done: resolve };
       this.busySignal.set(true);
       this.errorSignal.set(null);
       link.send(message);
@@ -206,7 +233,11 @@ export class RemoteControlsSource implements ControlsSource {
     this.clearWait();
     this.reportSignal.set(message);
     this.stateSignal.set('ready');
-    this.answered('ok', null);
+    // A report of the mode before is no answer to a change of it.
+    const asked = this.pending?.mode ?? null;
+    if (asked === null || message.values.mode === asked) {
+      this.answered('ok', null);
+    }
     this.options.onReport?.(message);
   }
 
@@ -231,6 +262,9 @@ export class RemoteControlsSource implements ControlsSource {
       message,
       ms: Math.round(this.options.timers.now() - pending.sentMs),
     });
+    if (pending.mode !== null && outcome !== 'ok' && !this.hasCamera) {
+      this.cameraChanged(false); // It closed for the mode, and has not come back.
+    }
     pending.done();
   }
 

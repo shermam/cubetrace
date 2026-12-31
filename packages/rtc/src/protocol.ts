@@ -8,9 +8,12 @@
 // remote controls' messages (T5.2) carry @cubetrace/capture's vocabulary of a camera's controls.
 import {
   CONTROL_NAMES,
+  MAX_CAPTURE_MODES,
+  MAX_CAPTURE_MODE_ID,
   METERING_MODES,
   isControlValue,
   type CameraControls,
+  type CaptureModeOption,
   type ControlDrift,
   type ControlName,
   type ControlRange,
@@ -88,7 +91,8 @@ export interface Pong {
 
 /**
  * A thermal hint from the camera device: `throttled` when its frame rate fell below what the camera
- * promised for a while (the phone is hot), `ok` otherwise, null when it cannot tell.
+ * promised for a while (the phone is hot), `ok` otherwise, null when it cannot tell. The native camera
+ * app's is Android's thermal status (from `moderate` up) and, since N4, a battery at 45 °C or more.
  */
 export type ThermalHint = 'ok' | 'throttled' | null;
 
@@ -125,6 +129,11 @@ export interface CameraState {
   /** The phone's battery, 0 to 1, and whether it charges; null when the browser does not say. */
   battery: { level: number; charging: boolean } | null;
   thermal: ThermalHint;
+  /**
+   * The battery's temperature, °C (N4): the native camera app's; null from a browser, which does not
+   * say it, and from a build before N4, whose `state` has no such field (read as null).
+   */
+  batteryCelsius: number | null;
   /**
    * The Compute Pressure API's state (T5.1), of `pressureSource`; null where the browser has no
    * `PressureObserver`, no source it can observe, or refuses, and from a build before T5.1, whose
@@ -466,7 +475,8 @@ export interface Preview {
  * kept for the camera in its Settings and those set since, the mode each other group opened in), the
  * controls the camera changed by itself (`drift`, the watchdog's: empty when none), and when it was
  * taken, on the phone's clock. Sent after the phone's `hello` (again with each `hello`: its camera
- * changed), after each `set-controls` it applied, and whenever the watchdog sees a change.
+ * changed), after each `set-controls` it applied, and whenever the watchdog sees a change. Since N4 a
+ * native camera's `controls` lists its capture `modes`, and `values.mode` says the one it is in.
  */
 export interface ControlsReport {
   type: 'controls';
@@ -481,7 +491,8 @@ export interface ControlsReport {
  * The host changes the phone's camera controls (T5.2): `values`, one control or several, which the
  * phone applies as its own panel does (persisted for its camera), or `reset` (Reset to auto: the
  * camera opened again with every control automatic, the kept ones forgotten). The phone answers with
- * `controls`, or `controls-failed`.
+ * `controls`, or `controls-failed`. `values.mode` (N4) alone opens the native camera again in that mode:
+ * its `controls` then comes after the `hello` of the camera opened.
  */
 export type SetControls =
   { type: 'set-controls'; values: ControlValues } | { type: 'set-controls'; reset: true };
@@ -841,6 +852,7 @@ function state(json: Json): CameraState {
       json['thermal'] === null || json['thermal'] === undefined
         ? null
         : oneOf(json, 'thermal', ['ok', 'throttled']),
+    batteryCelsius: nullable(json, 'batteryCelsius', (j, k) => num(j, k)),
     // T5.1, additive: a build before it sends neither.
     pressure: nullable(json, 'pressure', (j, k) => oneOf(j, k, PRESSURE_STATES)),
     pressureSource: nullable(json, 'pressureSource', (j, k) => oneOf(j, k, ['cpu', 'thermals'])),
@@ -1021,7 +1033,41 @@ function cameraControls(json: Json): CameraControls {
     colorTemperature: range(json, 'colorTemperature'),
     zoom: range(json, 'zoom'),
     torch: bool(json, 'torch'),
+    // Only the native camera has them: absent stays absent.
+    ...(json['modes'] === undefined || json['modes'] === null
+      ? {}
+      : { modes: captureModes(list(json, 'modes')) }),
   };
+}
+
+/** The capture modes a camera offers (N4), each id once. */
+function captureModes(value: unknown[]): CaptureModeOption[] {
+  if (value.length > MAX_CAPTURE_MODES) {
+    throw new ProtocolError(
+      `modes must hold at most ${String(MAX_CAPTURE_MODES)} modes, got ${String(value.length)}.`,
+    );
+  }
+  const seen = new Set<string>();
+  return value.map((item) => {
+    if (!isObject(item)) {
+      throw new ProtocolError(`A mode that is not an object: ${show(item)}.`);
+    }
+    const id = item['id'];
+    if (!isControlValue('mode', id)) {
+      throw new ProtocolError(
+        `A mode's id must be a text of 1 to ${String(MAX_CAPTURE_MODE_ID)} characters, got ${show(id)}.`,
+      );
+    }
+    if (seen.has(id as string)) {
+      throw new ProtocolError(`modes lists ${id as string} twice.`);
+    }
+    seen.add(id as string);
+    const fps = num(item, 'fps', 0);
+    if (fps === 0) {
+      throw new ProtocolError(`A mode's fps must be above 0, got 0.`);
+    }
+    return { id: id as string, width: int(item, 'width', 1), height: int(item, 'height', 1), fps };
+  });
 }
 
 /** A list of metering modes, each once. */
@@ -1069,8 +1115,8 @@ function range(json: Json, key: string): ControlRange | null {
  * a later build may add one.
  */
 function controlValues(json: Json, key: string): ControlValues {
-  const values: Partial<Record<ControlName, ControlValue>> = {};
-  for (const name of CONTROL_NAMES) {
+  const values: Partial<Record<ControlName | 'mode', unknown>> = {};
+  for (const name of [...CONTROL_NAMES, 'mode'] as const) {
     const value = json[name];
     if (value === undefined) {
       continue;
@@ -1078,7 +1124,7 @@ function controlValues(json: Json, key: string): ControlValues {
     if (!isControlValue(name, value)) {
       throw new ProtocolError(`${key}.${name} is not a value of ${name}, got ${show(value)}.`);
     }
-    values[name] = value as ControlValue;
+    values[name] = value;
   }
   return values as ControlValues;
 }

@@ -31,12 +31,14 @@ data class SoakReport(
 
     /**
      * The status is NONE both on a cool phone and on one that reports no temperature: NONE passes only
-     * when a headroom was read, which takes a skin sensor with a severe threshold.
+     * when a headroom was read, which takes a skin sensor with a severe threshold. A hot battery is for a
+     * person to judge, whatever the status said.
      */
     val thermal: Verdict
         get() =
             when {
                 worstThermal > MODERATE -> Verdict.FAIL
+                hotBattery(worstBatteryCelsius) -> Verdict.CHECK
                 worstThermal > 0 || worstHeadroom != null -> Verdict.PASS
                 else -> Verdict.CHECK
             }
@@ -101,7 +103,12 @@ data class SoakReport(
             "$thermal thermal: worst status ${thermalName(worstThermal)} (at most moderate), " +
                 "headroom ${worstHeadroom?.let { decimal(it, 2) } ?: "not reported"} (1 is severe), " +
                 "battery at most ${worstBatteryCelsius?.let { "${decimal(it, 1)} °C" } ?: "not measured"}" +
-                if (thermal == Verdict.CHECK) "; does this phone report heat? (dumpsys thermalservice)" else "",
+                when {
+                    hotBattery(worstBatteryCelsius) ->
+                        "; HOT: ${decimal(HOT_BATTERY_CELSIUS, 0)} °C or more, give it air or take it off its charger"
+                    thermal == Verdict.CHECK -> "; does this phone report heat? (dumpsys thermalservice)"
+                    else -> ""
+                },
             "$drops dropped: $droppedFrames of ${encodedFrames + droppedFrames} frames, " +
                 "${decimal(droppedShare * 100, 3)} % (under 0.1 %); " +
                 "$silentFrames of them after the last frame",
@@ -124,7 +131,7 @@ data class SoakReport(
     private fun ms(value: Double?) = value?.let { "${decimal(it, 1)} ms" } ?: "not measured"
 
     companion object {
-        const val MODERATE = 2
+        const val MODERATE = THERMAL_MODERATE
         const val MAX_DROPPED_SHARE = 0.001
         const val MAX_LATENCY_MS = 100.0
         const val SOAK_SECONDS = 30 * 60

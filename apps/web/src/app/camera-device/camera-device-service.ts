@@ -806,6 +806,7 @@ export class CameraDeviceService {
       sharpness: this.camera.sharpness(),
       battery: this.batterySignal(),
       thermal: this.thermal(),
+      batteryCelsius: null, // No browser says it.
       pressure: this.pressureSignal()?.state ?? null,
       pressureSource: this.pressureSignal()?.source ?? null,
       pendingClips: this.clips.pending(),

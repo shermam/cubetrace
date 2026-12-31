@@ -10,6 +10,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.RandomAccessFile
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** A ring of 10 frames a second, a keyframe a second, files of 2 s, 6 s kept: small enough to see. */
 class SampleRingTest {
@@ -140,6 +144,99 @@ class SampleRingTest {
         assertEquals(0L, ring.arrivalOffsetNs())
         record(0, 30)
         assertEquals(30_000_000L, ring.arrivalOffsetNs())
+    }
+
+    @Test
+    fun aChangeOfModeIsATakeOfItsOwnAndAWindowAcrossItKeepsItsLongerPart() {
+        val (full, hd) = "1080p120" to "720p240"
+        record(0, 25, format = full)
+        ring.end()
+        // While the camera opens again, what was asked for before is cut of what there is.
+        assertTrue(ring.reaches(base + 3 * S))
+        assertEquals(full, cut(1.0, 3.0).format)
+        // Two seconds later, at the same place of the ring but in files of its own.
+        record(40, 65, format = hd)
+        val before = cut(0.5, 5.0)
+        assertEquals(full, before.format)
+        assertEquals((0..24).toList(), before.frames())
+        val after = cut(2.0, 6.0)
+        assertEquals(hd, after.format)
+        assertEquals((40..60).toList(), after.frames())
+        assertTrue("it begins later than asked", after.truncatedStart)
+        assertEquals(2_000_000_000L, after.lateNs)
+        after.samples.forEachIndexed { k, sample -> assertArrayEquals(data(40 + k), ring.read(sample)) }
+        // One in the new mode alone is whole.
+        val whole = cut(4.5, 6.0)
+        assertEquals(hd, whole.format)
+        assertFalse(whole.truncatedStart)
+    }
+
+    /**
+     * The thread that times the frames holds the recorder's lock, for which the encoder's callback waits: a
+     * storage that takes its time must not hold it.
+     */
+    @Test
+    fun aSlowWriteHoldsUpNothingButItsOwnThread() {
+        val writing = CountDownLatch(1)
+        val storage = CountDownLatch(1)
+        var slow = false
+        val ring =
+            SampleRing<String>(folder.root, keepNs = 6 * S, partNs = 2 * S) { channel, bytes, at ->
+                if (slow) {
+                    writing.countDown()
+                    storage.await()
+                }
+                channel.write(bytes, at)
+            }
+        val samples = (0 until 20).map { ring.append(data(it), it * 100_000L, it % 10 == 0, 0, { "a" })!! }
+        slow = true
+        val writer = thread { ring.append(data(20), 2_000_000, true, 0, { "a" }) }
+        try {
+            assertTrue(writing.await(10, TimeUnit.SECONDS))
+            val others =
+                thread {
+                    samples.forEachIndexed { k, sample -> ring.time(sample, k * S / 10, null) }
+                    val cut = ring.cut(0, S)
+                    assertArrayEquals(data(3), ring.read(cut.samples[3]))
+                    ring.release(cut)
+                }
+            others.join(10_000)
+            assertFalse("the ring waited for the storage", others.isAlive)
+            assertTrue(ring.reaches(19 * S / 10))
+            assertFalse("a frame is in the ring once it is written", ring.reaches(2 * S))
+            // Cleared under the write: the file goes when the write is through.
+            ring.clear()
+        } finally {
+            storage.countDown()
+        }
+        writer.join(10_000)
+        assertEquals(0, folder.root.list()!!.size)
+    }
+
+    @Test
+    fun aClearWhileAFileIsOpenedLeavesNoFrameOfADeletedOne() {
+        var clearing = false
+        lateinit var ring: SampleRing<String>
+        ring =
+            SampleRing(folder.root, keepNs = 6 * S, partNs = 2 * S, open = { file ->
+                if (clearing) ring.clear()
+                RandomAccessFile(file, "rw").channel
+            })
+        fun add(k: Int) =
+            ring.append(data(k), k * 100_000L, k % 10 == 0, 0, { "a" })!!.also { ring.time(it, k * S / 10, null) }
+        (0 until 20).forEach(::add)
+        // The next file is due at 2 s.
+        clearing = true
+        add(20)
+        clearing = false
+        (21 until 30).forEach(::add)
+        assertEquals("the window is older than the phone's buffer", refusal { ring.cut(0, S) })
+        val cut = ring.cut(S, 5 * S / 2)
+        assertEquals((20..25).toList(), cut.frames())
+        assertTrue(cut.truncatedStart)
+        cut.samples.forEachIndexed { k, sample -> assertArrayEquals(data(20 + k), ring.read(sample)) }
+        ring.release(cut)
+        assertEquals(1, folder.root.list()!!.size)
     }
 
     @Test

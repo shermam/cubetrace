@@ -18,6 +18,7 @@ class CaptureModeTest {
     fun theG60sTwoModes() {
         val modes = captureModes(listOf(full, hd, SizeListing(640, 480, listOf(FpsRange(240, 240)))), normal)
         assertEquals(listOf("1080p120", "720p240"), modes.map { it.label })
+        assertEquals(modes.map { it.label }, modes.map { it.id })
         assertEquals(listOf(true, true), modes.map { it.highSpeed })
         assertEquals(12_000_000, modes[0].bitRate)
         assertEquals(listOf(4, 8), modes.map { it.burst })
@@ -28,6 +29,8 @@ class CaptureModeTest {
     fun withoutHighSpeedTheHighestNormalRange() {
         val modes = captureModes(listOf(full.copy(highSpeed = emptyList())), normal)
         assertEquals(listOf(CaptureMode(1920, 1080, FpsRange(60, 60), highSpeed = false)), modes)
+        assertEquals("1080p60", modes.single().id)
+        assertEquals("1080p60 (normal session)", modes.single().label)
         // Of two ranges reaching the same rate, the one that holds it.
         assertEquals(FpsRange(30, 30), captureModes(emptyList(), normal - FpsRange(60, 60))[0].range)
         assertEquals(emptyList<CaptureMode>(), captureModes(emptyList(), emptyList()))

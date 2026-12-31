@@ -36,7 +36,10 @@ data class CaptureMode(
                 else -> 4_000_000
             }
 
-    val label: String get() = "${height}p$fps" + if (highSpeed) "" else " (normal session)"
+    /** What the host knows it by (docs/RTC.md §11). */
+    val id: String get() = "${height}p$fps"
+
+    val label: String get() = id + if (highSpeed) "" else " (normal session)"
 }
 
 /**

@@ -76,8 +76,9 @@ QR code**, which opens Google Play services' own scanner over the app. Pair rest
 From then on the phone is on its own. The line at the top says whose camera it is, the label the host gave it ("you are
 phone-rear-2 here"), the clock as the host measures it (the offset is a huge number, because this phone counts its
 time from its boot) and how many clips still wait for the host. The host has the phone's state and a picture every
-2 s, runs its sync check, asks for each attempt's clips, and can lock its focus, exposure and white balance: that is
-Focus set to Manual on its panel of the phone; nothing else of its controls works in a high-speed session.
+2 s, runs its sync check, asks for each attempt's clips, can change its capture mode, and can lock its focus, exposure
+and white balance: that is Focus set to Manual on its panel of the phone; nothing else of its controls works in a
+high-speed session.
 
 **The recording is the pairing's**: it begins with it, and ends with it, by itself, and Record rests meanwhile
 ("In the rig"). It writes no video of its own. The encoder's frames go into a ring of files of 10 s in `files/ring`,
@@ -93,7 +94,13 @@ and the pictures turn with it. Mount it before the first solve, since a clip acr
 
 If the connection is lost, the phone calls again by itself for five minutes, without a new code. If the camera fails, it is
 opened again after 10 s. Keep the app on the screen: elsewhere its camera is closed, and the host is told that it does
-not record. **Leave** ends the pairing. The mode can be changed only while nothing records, so before Pair.
+not record. **Leave** ends the pairing.
+
+**The mode can be changed while paired**, by its button here or by **Capture → Mode** on the host's panel of the phone.
+The recording ends, the camera opens again in the new mode and another recording begins, by itself, in a second or
+two. Change it between attempts: a clip across the change keeps only its longer part. Lock again after it, since the
+camera opens in auto. If the camera does not open in the new mode, or gives no frame in it, the app goes back to the one before and tells the
+host. Holding the button for the encoder's settings works only before Pair.
 
 The app keeps speaking the web companion's protocol because both are tested against the same examples,
 `packages/rtc/fixtures` (`docs/RTC.md` §12).
@@ -208,7 +215,7 @@ It passes when:
 
 | What | Limit | Where |
 |---|---|---|
-| Heat | no thermal status above `moderate`, on a phone that reports it | `thermal`, the report |
+| Heat | no thermal status above `moderate`, on a phone that reports it, and a battery under 45 °C | `thermal`, `batteryCelsius`, the report |
 | The stream | it lasts until you stop it: two seconds without a frame end the recording as failed | the report |
 | Dropped frames | under 0.1 % | `dropped`, the report |
 | The encoder's latency | p95 under 100 ms | the report |
@@ -216,14 +223,17 @@ It passes when:
 | The picture | a 10 tps burst without the blur of the 30 fps clips | your eyes, frame by frame |
 
 The report, on the screen and at the end of the log, says PASS, FAIL or CHECK for each but the picture.
-CHECK is for you to judge: on the duration, under 30 minutes of frames; on the heat, a status that never left
+CHECK is for you to judge: on the duration, under 30 minutes of frames; on the heat, a battery at 45 °C or more,
+whose temperature the report says, or a status that never left
 `none` on a phone that gave no thermal headroom either, so perhaps one that reports nothing (step 0); on the
 latency, only the approximate one of its two measures under the limit (below); on the frame times, no capture
 result to check them against. If the stream fell silent before the stop, the frames of the silence count as
 dropped.
 
 On the g60 the heat is always CHECK while its status is `none`: it lists a skin sensor (step 0) but gives apps no
-headroom.
+headroom. **Go by the battery's temperature**, which is on the screen while it records, on the host's line of the phone
+and in the CSV: on its charger in daylight one g60 went from 35.5 to 54.8 °C in 27 minutes with the status `none`
+throughout. From 45 °C the app calls the phone hot, here and to the host.
 
 ### The frames lost at 720p240
 
@@ -238,6 +248,34 @@ the picture and the bitrate were not higher.
 To compare encoders, record two minutes at 720p240 with each of HEVC at 12 Mbps, H.264 at 12 and HEVC at 8, the
 same light and the same solves, and compare `dropped`, `queueMax` and `sensorToOutputP95Ms`: the less time from
 sensor to output, the more room.
+
+### The frames lost while paired
+
+In the first session with two phones (2026-12-31, by daylight) one of them lost 208 frames in 96 minutes, all in
+minutes 4, 13 and 14, its encoder's queue at up to 153 frames where 10 to 12 is usual. **The storage did it, through a
+lock of the app's.** Its CSV has a long write into the ring wherever the queue grew; where frames were lost:
+
+| Second | `writeMaxMs` | `queueMax`, then and the second after | `readBacks` (30 usual) | Frames lost |
+|---|---|---|---|---|
+| 220 | 720 | 53, 35 | 17 | 4 |
+| 723 | 1,393 | 63, 103 | 2 | 56 |
+| 775 | 1,411 | 87, 86 | 3 | 40 |
+| 796 | 1,661 | 69, 153 | 2 | 108 |
+
+The flash stopped taking writes for up to 1.7 s, seconds after or while the clips' tens of megabytes were copied. That
+alone should cost nothing, for the frames wait in memory. But the ring wrote under the lock of its index; the thread that
+times the frames waited for that lock while it held the recorder's; and for the recorder's waited the encoder's callback,
+which gives the encoder its buffers back, and the preview's thread, whose pictures stopped in the same seconds. So the
+encoder stopped, and the camera, out of buffers, skipped bursts. Since the timing runs once a second, a stall of over a
+second always met it and a shorter one only sometimes: writes of 393, 398 and 549 ms cost nothing.
+
+Since N4 no thread touches the storage under the ring's lock (`SampleRing`, and its test with a storage that does not
+answer), so a write that waits holds up only the thread that writes. In the CSV a long `writeMaxMs` beside a `queueMax` of
+10 is then as it should be.
+
+It was not the clips' copying and sending as such: their seconds had the latency of the idle ones on both phones. The
+other phone's single loss, a burst of 8 as a cut began while another clip was being sent, is another matter: 190 ms from
+the sensor to the output in that second and no write over 30 ms, so the phone was slow for a moment.
 
 ## The CSV
 
@@ -260,7 +298,7 @@ Empty cells were not measured in that second.
 | `focusDioptres`, `exposureMs`, `iso` | the second's last measured result: the lens (1 / metres), the exposure, the sensitivity |
 | `afState` | Camera2's number: 0 inactive (also with the autofocus off), 1 scanning, 2 focused, 6 not focused, 4 held in focus, 5 held out of focus |
 | `aeLocked` | 1 when the device says its exposure is locked, whatever was asked |
-| `writeMaxMs` | the longest from a frame out of the encoder to its write into the file: the storage and the app, which hold no camera buffer |
+| `writeMaxMs` | the longest from a frame out of the encoder to its write into the file: the storage and the app, which hold no camera buffer (until N4 they could: "The frames lost while paired") |
 
 **The two latencies.** The camera writes straight into the encoder's surface, so the moment a frame
 enters the encoder cannot be seen. The time from the sensor's timestamp includes the exposure and the

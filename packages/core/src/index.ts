@@ -185,7 +185,14 @@ export {
   slerp,
   toPlayerFrame,
 } from './orientation';
-export { anchoredMotionLag, clipHostMs, clipLagMs, clipSeconds } from './clip';
+export {
+  NATIVE_PLATFORM,
+  anchoredMotionLag,
+  clipHostMs,
+  clipLagMs,
+  clipSeconds,
+  sensorTimed,
+} from './clip';
 // T3.0 — the account's record in Firestore; T3.10 — the clip viewer's choice per camera in it
 export type { UserRecord, UserRecordInput, ViewerChoice, ViewerChoices } from './user';
 export {

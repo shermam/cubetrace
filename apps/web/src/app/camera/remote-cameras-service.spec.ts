@@ -163,6 +163,7 @@ class Phone {
       sharpness: 41.2,
       battery: { level: 0.83, charging: true },
       thermal: 'ok',
+      batteryCelsius: null,
       pressure: 'nominal',
       pressureSource: 'cpu',
       pendingClips: 0,
@@ -606,6 +607,7 @@ describe('RemoteCamerasService', () => {
       batteryLevel: 0.83,
       batteryCharging: true,
       thermal: 'ok',
+      batteryCelsius: null,
       pressure: 'nominal',
       pressureSource: 'cpu',
       // T5.3: its capture latency.
@@ -650,6 +652,7 @@ describe('RemoteCamerasService', () => {
       sharpness: 12.345,
       battery: { level: 0.1234, charging: false },
       thermal: 'throttled' as const,
+      batteryCelsius: 54.76,
       pressure: 'serious' as const,
       pressureSource: 'thermals' as const,
       pendingClips: 0,
@@ -663,6 +666,7 @@ describe('RemoteCamerasService', () => {
       batteryLevel: 0.12,
       batteryCharging: false,
       thermal: 'throttled',
+      batteryCelsius: 54.8,
       pressure: 'serious',
       pressureSource: 'thermals',
       latencyMs: 4.3,
@@ -676,6 +680,7 @@ describe('RemoteCamerasService', () => {
             ...report,
             sharpness: null,
             battery: null,
+            batteryCelsius: null,
             pressure: null,
             pressureSource: null,
             latencyMs: null,
@@ -690,6 +695,7 @@ describe('RemoteCamerasService', () => {
       soft: null,
       batteryLevel: null,
       batteryCharging: null,
+      batteryCelsius: null,
       pressure: null,
       pressureSource: null,
       latencyMs: null,
@@ -1236,6 +1242,55 @@ describe('RemoteCamerasService', () => {
         () => undefined,
       ),
     ).toBe(null);
+  });
+
+  // ---- N4: the capture mode of a native camera ----
+
+  it("changes a phone's capture mode: its camera closed and opened again, the panel waiting; the session's camera follows the hello, under its label (N4)", async () => {
+    const phone = await paired();
+    const source = r.service.controlsOf(r.service.cameras()[0].id);
+    const modes = [
+      { id: '1080p120', width: 1920, height: 1080, fps: 120 },
+      { id: '720p240', width: 1280, height: 720, fps: 240 },
+    ];
+    const inMode = (id: string): Partial<ControlsReport> => ({
+      controls: { ...controlsOf({}, {}), focusModes: ['continuous', 'manual'], modes },
+      values: { focusMode: 'continuous', mode: id },
+    });
+    const hello = (camera: CameraInfo | null): void => {
+      phone.link?.send({
+        type: 'hello',
+        v: PROTOCOL_VERSION,
+        role: 'camera',
+        device: phone.device(),
+        app: { version: '0.6.0', commit: 'abc1234' },
+        camera,
+      });
+    };
+    phone.sendControls(inMode('1080p120'));
+    await pump(r.s, 10);
+    const switched = source?.setCaptureMode('720p240');
+    await pump(r.s, 10);
+    expect(phone.of('set-controls')).toEqual([
+      { type: 'set-controls', values: { mode: '720p240' } },
+    ]);
+    hello(null);
+    await pump(r.s, 10);
+    expect(source?.state()).toBe('ready');
+    expect(source?.busy()).toBe(true);
+    hello({ ...PHONE_CAMERA, settings: { width: 1280, height: 720, frameRate: 240 } });
+    phone.sendControls(inMode('720p240'));
+    await pump(r.s, 10);
+    await switched;
+    expect(source?.busy()).toBe(false);
+    expect(source?.values().mode).toBe('720p240');
+    expect(r.s.service.session()?.cameras.filter((camera) => !camera.local)).toMatchObject([
+      { label: 'phone-rear', settings: { width: 1280, height: 720, frameRate: 240 } },
+    ]);
+    const said = (await events()).filter((event) => event.kind === 'remote.controls');
+    expect(said.map((event) => [event.data['set'], event.data['outcome']])).toEqual([
+      ['mode', 'ok'],
+    ]);
   });
 
   // ---- T5.2: the phone's camera controls ----

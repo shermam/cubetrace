@@ -131,6 +131,7 @@ describe('the protocol', () => {
       sharpness: null,
       battery: null,
       thermal: null,
+      batteryCelsius: null,
       pressure: null,
       pressureSource: null,
       pendingClips: 0,

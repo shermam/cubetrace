@@ -18,6 +18,7 @@ const REPORT: RemoteReport = {
   sharpness: 41.2,
   battery: { level: 0.83, charging: true },
   thermal: 'ok',
+  batteryCelsius: null,
   pressure: null,
   pressureSource: null,
   pendingClips: 0,
@@ -127,6 +128,22 @@ describe('remoteStatusLine', () => {
       "The phone's Compute Pressure state, from its CPU: consistently high: it may be hot, and may slow down.",
     );
     expect(shortParts(line({ pressure: 'nominal', pressureSource: 'cpu' }))).toEqual([]);
+  });
+
+  it('says the temperature of a phone that knows it, in amber once it is hot (N4)', () => {
+    const cool = line({ batteryCelsius: 41.25 });
+    expect(partOf(cool, 'temperature')).toEqual(['41.3 °C', 'plain']);
+    expect(statusText(cool)).toBe(
+      '29.9 fps · sharpness 41 · recording · battery 83%, charging · 41.3 °C',
+    );
+    expect(shortParts(cool)).toEqual([]);
+    // The native app's hint is its heat, not a frame rate that dropped.
+    const hot = line({ batteryCelsius: 54.8, thermal: 'throttled' });
+    expect(partOf(hot, 'temperature')).toEqual(['54.8 °C: hot', 'warn']);
+    expect(partOf(hot, 'thermal')).toBeNull();
+    expect(shortParts(hot).map((part) => part.short)).toEqual(['54.8 °C']);
+    // A browser says none.
+    expect(partOf(line({}), 'temperature')).toBeNull();
   });
 
   it('says the connection when it is not plainly connected: reconnecting, connecting, the clock syncing', () => {

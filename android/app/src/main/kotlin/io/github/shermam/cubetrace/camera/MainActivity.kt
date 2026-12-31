@@ -39,6 +39,7 @@ import io.github.shermam.cubetrace.camera.core.SoakReport
 import io.github.shermam.cubetrace.camera.core.SoakRow
 import io.github.shermam.cubetrace.camera.core.decimal
 import io.github.shermam.cubetrace.camera.core.fact
+import io.github.shermam.cubetrace.camera.core.hotBattery
 import io.github.shermam.cubetrace.camera.core.rig.RigSession
 import io.github.shermam.cubetrace.camera.core.stoppedFacts
 import io.github.shermam.cubetrace.camera.core.thermalName
@@ -80,6 +81,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     private var rigHeldMs = 0L
     private val main = Handler(Looper.getMainLooper())
 
+    /** Why the recording that is finishing ended, when it was not the person nor the pairing: `mode`. */
+    private var endedBy: String? = null
+
+    /** The mode before, until the camera has recorded in the one it was changed to; the rig's alone. */
+    private var modeBefore: CaptureMode? = null
+
     /** The camera streams: Record can start. */
     private var ready = false
 
@@ -110,6 +117,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         showAccount()
         showRig()
     }
+    private val modeAsked: (String) -> Unit = ::toMode
     private val rigChanged: () -> Unit = {
         showRig()
         followRig()
@@ -145,6 +153,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         diagnostics.setBackground(false)
         diagnostics.onChange = accountChanged
         rig.onChange = rigChanged
+        rig.onMode = modeAsked
         showAccount()
         showRig()
         orientation.enable()
@@ -163,6 +172,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         if (diagnostics.onChange === accountChanged) {
             diagnostics.onChange = null
             rig.onChange = null
+            rig.onMode = null
             diagnostics.setBackground(true)
         }
         super.onStop()
@@ -208,6 +218,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
                             else -> "encoder"
                         }
                 }
+                if (running.recording && offWhy == "mode") endedBy = "mode"
                 running.close()
             }
             running == null && wanted && surfaceReady -> open()
@@ -243,12 +254,37 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
 
     private fun nextMode() {
         val modes = camera?.modes.orEmpty()
-        val before = mode
-        if (modes.isNotEmpty()) mode = modes[(modes.indexOf(mode) + 1) % modes.size]
-        Trace.i("mode change: ${before?.label} to ${mode?.label}")
+        changeMode(if (modes.isEmpty()) mode else modes[(modes.indexOf(mode) + 1) % modes.size])
+        // Of one mode alone, the button only opens again a camera that failed.
+        if (switching()) rig.onModeChange()
+    }
+
+    /** The host asks for a mode: what answers it is the camera opened, or its failure. */
+    private fun toMode(id: String) {
+        val asked = camera?.modes?.firstOrNull { it.id == id }
+        if (switching()) return rig.onModeRefused("The phone is changing its mode: wait until its camera is back.")
+        if (asked == null || !ready) {
+            return rig.onModeFailed("The phone could not change its mode: its camera was not ready.")
+        }
+        changeMode(asked)
+        // It was in that one already: the host asked before it was told.
+        if (!switching()) rig.onModeFailed("The phone is in $id already.")
+    }
+
+    /**
+     * Opens the camera again in [to]. The rig's recording ends with the old engine and begins again with the
+     * new one, by itself ([followRig]), each a take of its own in the ring.
+     */
+    private fun changeMode(to: CaptureMode?) {
+        Trace.i("mode change: ${mode?.label} to ${to?.label}")
+        modeBefore = mode.takeIf { rig.joined && ready && to != mode }
+        mode = to
         broken = false
         reconcile()
     }
+
+    /** The camera is closing, to be opened in another mode. */
+    private fun switching() = engine?.let { it.mode != mode } == true
 
     private fun choice(mode: CaptureMode) = settings.encoder(mode)
 
@@ -402,6 +438,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     }
 
     override fun onRow(row: SoakRow, droppedShare: Double, files: Int) {
+        // Still recording past the time in which a stream that fell silent is found out: the mode is good.
+        if (row.second >= MODE_PROVEN_S && row.encodedFrames > 0 && endedBy == null && !switching()) modeBefore = null
         if (forRig) rig.onFps(row.sensorFps)
         minutes?.add(row, files, engine?.lockStage ?: LockControl.Stage.UNLOCKED)?.let {
             diagnostics.record("recording.minute", it)
@@ -415,7 +453,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
                 "encoder ${reading(row.encoderMs)}, from the sensor ${reading(row.sensorToOutputMs)}, " +
                     "queue ${row.queueMax ?: "–"}",
                 "thermal ${thermalName(row.thermal)}, battery ${row.batteryPercent ?: "–"} %, " +
-                    "${number(row.batteryCelsius, 1)} °C",
+                    "${number(row.batteryCelsius, 1)} °C" + if (hotBattery(row.batteryCelsius)) ": HOT" else "",
                 "read back ${row.readBacks}/s, ${reading(row.readBackMs)}",
                 "focus ${number(row.readings?.focusDioptres, 2)} dioptres, " +
                     "${number(row.readings?.exposureMs, 2)} ms, ISO ${row.readings?.iso ?: "–"}, " +
@@ -429,7 +467,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         minutes = null
         val files = folder.listFiles().orEmpty()
         // The rig's ends with the pairing, whoever ended that.
-        val why = if (!stopping) "background" else if (forRig) "rig" else "person"
+        val why = if (!stopping) endedBy ?: "background" else if (forRig) "rig" else "person"
+        endedBy = null
         if (forRig) rig.onRecording(false)
         forRig = false
         diagnostics.record(
@@ -461,6 +500,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     override fun onError(where: String, message: String) {
         diagnostics.error(where, message)
         broken = true
+        modeBefore?.let {
+            // Nobody is at the phone to undo a mode its camera does not open in.
+            Trace.i("mode change: back to ${it.label}")
+            mode = it
+            modeBefore = null
+            rig.onModeFailed("The camera did not open in the mode asked for, and goes back to ${it.id}: $message")
+        }
         // A camera of the rig is on a tripod with nobody at its screen: it tries again by itself.
         main.postDelayed({
             if (broken && rig.joined) {
@@ -511,7 +557,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
         )
         lockButton.isEnabled = ready && !broken
         modeButton.text = mode?.label.orEmpty()
-        modeButton.isEnabled = granted() && !recording
+        // The rig's recording follows the mode; a soak is of one. One change at a time.
+        modeButton.isEnabled =
+            granted() && (!recording || forRig) && (!rig.joined || broken || (ready && !switching() && !stopping))
         modeButton.visibility = if (mode == null) View.INVISIBLE else View.VISIBLE
         // Google's sign-in opens over the app, which would end a recording.
         signButton.isEnabled = !recording
@@ -635,7 +683,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
             Button(this).apply {
                 setOnClickListener { nextMode() }
                 setOnLongClickListener {
-                    chooseEncoder()
+                    if (engine?.recording != true) chooseEncoder()
                     true
                 }
             }
@@ -714,6 +762,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, CaptureEngine.Listener 
     private companion object {
         const val RIG_RETRY_MS = 10_000L
         const val TURN_SETTLES_MS = 1_500L
+
+        /** Over the engine's three seconds of silence, with the second in which it looks. */
+        const val MODE_PROVEN_S = 5
         const val MATCH = FrameLayout.LayoutParams.MATCH_PARENT
         const val WRAP = FrameLayout.LayoutParams.WRAP_CONTENT
     }

@@ -5,6 +5,23 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Added
+
+- The native camera's capture mode can be changed while it is paired (N4; `docs/RTC.md` §11, `android/README.md`):
+  1080p at 120 frames a second or 720p at 240, by the button on the phone or by Capture → Mode on the laptop's panel
+  of it, beside the other camera controls. The phone opens its camera again and goes on recording by itself.
+- A paired native camera's battery temperature, on the laptop's line of the phone and in its events (N4). It turns
+  amber at 45 °C, which Android's own thermal status never said of a Moto g60 at 54.8; the soak's report asks for a
+  judgement from there too.
+- The solve clips of a native camera get their lag from their own motion (`motionLagMs`) although the sync check
+  found no motion peak to anchor it with, as most checks do not (N4; `docs/DATA-MODEL.md` §7).
+
+### Fixed
+
+- A native camera of the rig lost frames, up to 108 at once, when the phone's storage stopped for a second: the
+  encoder's callback waited for a lock held during the writes. The ring of frames now touches its files under no lock
+  (N4; `android/README.md`, "The frames lost while paired").
+
 ## 0.6.0 — 2026-12-31
 
 Phase 6 of `docs/PLAN.md`: all the eyes at once. The clip viewer plays every camera of an attempt as one
