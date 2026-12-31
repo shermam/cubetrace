@@ -4,3 +4,5 @@ package-lock.json
 fixtures/
 # Prose keeps its hand formatting (tables, line breaks).
 *.md
+# The Android app: Kotlin and Gradle, not Prettier's.
+android/

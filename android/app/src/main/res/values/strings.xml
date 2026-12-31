@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">cubetrace camera</string>
+    <string name="record">Record</string>
+    <string name="stop">Stop</string>
+    <string name="lock">Lock</string>
+    <string name="locking">Locking…</string>
+    <string name="unlock">Unlock</string>
+    <string name="encoder">Encoder</string>
+    <string name="encoder_format">Format, for every mode</string>
+    <string name="encoder_bitrate">Bitrate at %1$s</string>
+    <string name="finishing">Finishing…</string>
+    <string name="allow_camera">Allow the camera</string>
+    <string name="camera_needed">This app is a camera: it needs the camera permission.</string>
+</resources>

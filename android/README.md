@@ -1,0 +1,209 @@
+# cubetrace camera (Android)
+
+A native camera for the desk rig, for the 120 frames a second that the browser's capture never gives
+on the Moto g60 (`docs/DEVICES.md`). This is its first step, N1 of `docs/PLAN.md`: **the capture
+alone**. It previews, records at the camera's best rate with every frame's time, and measures itself
+while it does (the soak). No sign-in, no network, no protocol: those are N2, and only if the soak passes.
+
+## Build
+
+JDK 17 or newer and the Android SDK (platform 37.0, build-tools 37.0.0; Gradle downloads what is missing
+once the licenses are accepted). Point the build at the SDK with `ANDROID_HOME`, or with
+`sdk.dir=/path/to/sdk` in `android/local.properties` (not committed). Then, in `android/`:
+
+```
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+The APK is `app/build/outputs/apk/debug/app-debug.apk`. The workflow `android.yml` does the same on
+every push that touches `android/` and keeps the APK as the run's artifact `cubetrace-camera-debug`.
+Its version is the root `package.json`'s, and the commit it was built from goes into every file.
+
+## Install
+
+USB debugging on, the phone on a data cable (`docs/PLAN.md`, N0):
+
+```
+adb install -r app-debug.apk
+```
+
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE` means the installed one was signed with another machine's debug key
+(each CI run has its own). Pull the recordings first, because uninstalling deletes them, then
+`adb uninstall io.github.shermam.cubetrace.camera` and install again.
+
+## Use
+
+The preview fills the screen, with the status over it. The left button is the mode: on the g60,
+**1080p120** (the default) and **720p240**; a phone with no high-speed configuration for 1080p gets a
+normal session at its highest range instead. Only hardware encoders are used: a phone with none that
+takes the mode says so. The right button is **Record**, the
+middle one **Lock** (below). Keep the app on the screen:
+going to another app or locking the phone closes the camera and ends the recording (its files are kept).
+
+Each recording is a folder, `soak-<start>`, in the app's own storage:
+
+| File | What it is |
+|---|---|
+| `phone-rear.soak.000.mp4`, `.001.mp4`, … | the video, a minute each, begun at a keyframe; no sound |
+| `phone-rear.soak.000.frames.json`, … | its frames' times, `docs/DATA-MODEL.md` §9 |
+| `soak-<start>.csv` | the meter, a row a second |
+| `soak-<start>.log` | the phone, the camera, the encoder chosen and why, the exposure every 20 s, and the report |
+
+```
+adb pull /sdcard/Android/data/io.github.shermam.cubetrace.camera/files/soaks
+```
+
+The frames files keep to schema 2 but for `segment`, which is `"soak"`: `frames.schema.json` lists
+`scramble` and `solve` only, so a reader that checks against it refuses them for that one field. With an
+`UNKNOWN` timestamp source (not the g60's) `t0HostMs` goes through the arrival fit; the schema has no field
+to say so, and the log does.
+
+A 1080p120 recording takes about 90 MB a minute, 2.7 GB for a soak; it stops by itself when under
+300 MB are free.
+
+The milestones and errors are in logcat too, which is the quickest way to see a run:
+
+```
+adb logcat -s cubetrace
+```
+
+A good start is: `opening camera`, `session configured`, `the first frame on the preview`, `the first frame out
+of the encoder`, then every 10 s the two streams' rates (30 and 120 fps at 1080p120). If either stream gives
+nothing for 3 s the app says so on the screen and closes the camera. `adb shell dumpsys media.camera`, run
+while the app is stuck, then lists each stream's buffers and who has them.
+
+### Lock
+
+The continuous autofocus hunts while hands move over the cube: from 2.4 to 14.3 dioptres in 3.5 minutes on the
+g60's first recording. Lock holds the focus, the exposure and the white balance until Unlock, or until the mode
+changes or the app closes; Record and Stop leave it as it is. Lock **before** Record, holding the cube still
+where it will be solved, and look at the picture first: what is held is what the autofocus had settled on, which
+at 720p240 was once 0.22 dioptres, over 4 metres away. (Near is a large number: 5 dioptres are 20 cm.)
+
+Behind the button: the app waits for the autofocus to settle, triggers it so that it holds, then tries the
+autofocus off at that distance. Android does not promise manual focus in a high-speed session, so the capture
+results decide: if they do not say OFF, the app goes back to the trigger. The screen and the log say which it
+was ("locked: manual focus", "locked: the autofocus holds" or "NOT locked"), and later "the focus MOVED while
+locked" if the lens goes a quarter of a dioptre away.
+
+### The encoder's settings
+
+**Press the mode button for long**: the format (HEVC, the default, or H.264) for every mode, and the bitrate
+(12 Mbps by default at both modes) for the one on the button. The camera opens again with them; the log's
+`encoder` line says what was used.
+
+## The soak
+
+0. Ask whether the phone reports its heat at all, with it on the cable:
+   `adb shell dumpsys thermalservice`. It should say `HAL Ready: true` and list a temperature of the skin
+   (`mType=3`). Without them Android's thermal status is `none` whatever the heat, and says nothing: judge by
+   the battery's temperature, the drops and your hand.
+1. The g60 on its tripod over the desk, **on its charger** as in a session, the ring light on, the cube
+   where it is solved; other apps closed, the case as in a session.
+2. Mode **1080p120**, Record, **a little over 30 minutes**. Solve during it, a few fast bursts (10 turns a second)
+   among the solves. Then Stop, and wait for the report.
+3. Pull the folder. The same with **720p240** (ten minutes are enough to compare) once the phone is cool.
+
+It passes when:
+
+| What | Limit | Where |
+|---|---|---|
+| Heat | no thermal status above `moderate`, on a phone that reports it | `thermal`, the report |
+| The stream | it lasts until you stop it: two seconds without a frame end the recording as failed | the report |
+| Dropped frames | under 0.1 % | `dropped`, the report |
+| The encoder's latency | p95 under 100 ms | the report |
+| Light | the exposure not at its longest with an ISO over 800 for most of the recording, else CHECK: more light, or expect noise | `exposureMs`, `iso`, the report |
+| The picture | a 10 tps burst without the blur of the 30 fps clips | your eyes, frame by frame |
+
+The report, on the screen and at the end of the log, says PASS, FAIL or CHECK for each but the picture.
+CHECK is for you to judge: on the duration, under 30 minutes of frames; on the heat, a status that never left
+`none` on a phone that gave no thermal headroom either, so perhaps one that reports nothing (step 0); on the
+latency, only the approximate one of its two measures under the limit (below); on the frame times, no capture
+result to check them against. If the stream fell silent before the stop, the frames of the silence count as
+dropped.
+
+On the g60 the heat is always CHECK while its status is `none`: it lists a skin sensor (step 0) but gives apps no
+headroom.
+
+### The frames lost at 720p240
+
+The first recording at 720p240 lost 144 of 24,686 frames, in whole bursts of 8, all between seconds 80 and 99.
+They are missing from the capture results too, so the camera never took them: the encoder did not drop them. The
+likely reason is the room between the two. The g60 gives the encoder's stream 48 buffers, 12 bursts at 1080p120 but
+only 6 at 720p240, where a frame already takes 75 ms (18 frames) from the sensor to the encoder's output; in those
+seconds it took up to 124 ms (30 frames), and what the camera holds for the bursts ahead comes on top. When no
+buffer is free, a burst is skipped. The whole phone was slower then, the GPU's read-back too, while the motion in
+the picture and the bitrate were not higher.
+
+To compare encoders, record two minutes at 720p240 with each of HEVC at 12 Mbps, H.264 at 12 and HEVC at 8, the
+same light and the same solves, and compare `dropped`, `queueMax` and `sensorToOutputP95Ms`: the less time from
+sensor to output, the more room.
+
+## The CSV
+
+Empty cells were not measured in that second.
+
+| Column | Meaning |
+|---|---|
+| `second`, `bootMs` | seconds since Record; the phone's clock (`SystemClock.elapsedRealtimeNanos()`), ms |
+| `sensorFps` | the frame rate the sensor's timestamps say, from the measured capture results (one a burst, below) |
+| `sensorFrames`, `sensorDropped` | frames the capture results stand for, and frames missing between them; a loss inside a burst shows only in `dropped` |
+| `encodedFrames`, `dropped` | frames in the files, and frames missing between them (gaps of over 1.5 intervals), wherever they were lost: the soak's number |
+| `queueMax` | the most frames captured and not yet out of the encoder, seen as each burst's result comes |
+| `encoderMedianMs`, `encoderP95Ms` | from a measured capture result reaching the app to its frame out of the encoder: the last frame of each burst |
+| `sensorToOutputMedianMs`, `sensorToOutputP95Ms` | from the frame's time on the sensor's clock to the frame out of the encoder |
+| `thermal`, `thermalName` | `PowerManager`'s thermal status, 0 to 6 |
+| `thermalHeadroom` | every 5 s, where Android 11 or newer gives one: 1 is the severe status |
+| `batteryPercent`, `batteryCelsius` | the battery's charge and temperature |
+| `readBacks`, `readBackMedianMs`, `readBackP95Ms` | pictures the GL pipeline scaled to 64 × 36 and read back, and the cost of each |
+| `motionMean`, `motionChanged`, `sharpness` | the second's means of the web capture's metrics on those pictures (another size: not comparable with the web's numbers) |
+| `focusDioptres`, `exposureMs`, `iso` | the second's last measured result: the lens (1 / metres), the exposure, the sensitivity |
+| `afState` | Camera2's number: 0 inactive (also with the autofocus off), 1 scanning, 2 focused, 6 not focused, 4 held in focus, 5 held out of focus |
+| `aeLocked` | 1 when the device says its exposure is locked, whatever was asked |
+| `writeMaxMs` | the longest from a frame out of the encoder to its write into the file: the storage and the app, which hold no camera buffer |
+
+**The two latencies.** The camera writes straight into the encoder's surface, so the moment a frame
+enters the encoder cannot be seen. The time from the sensor's timestamp includes the exposure and the
+camera's own pipeline: it is never less than the encoder's latency, so under 100 ms it passes for certain.
+The time from the capture result is only near it: the result and the buffer reach their ends separately, so
+it can be short of the encoder's latency, or over it. It is taken on each burst's last frame alone, whose
+result is the measured one: on the others it would be short by up to 3 intervals at 120 fps and 7 at 240.
+
+## What the high-speed session gives, and what it does not
+
+Read in Android's own documentation and source; the g60 may add limits of its own.
+
+- **While recording, the preview gets 30 frames a second, not 120.** The burst that
+  `createHighSpeedRequestList` makes for a preview and an encoder has the encoder in every request and the
+  preview in the first alone, and a high-speed session takes no other requests. So the motion and
+  sharpness metrics are read back from every frame *the preview gets*, while recording: 30 a second at
+  1080p120 and at 720p240, all 60 in a normal session. N2's sync check has to know this.
+- **The encoder runs from the moment the camera opens**, recording or not, and what is not recorded is
+  dropped as it comes out. A high-speed burst for the preview alone stalls the g60: in the first run on it
+  (2026-12-30, a black preview and no frame recorded) the camera's own dump had frame 0 done and frames 1 to 8
+  each holding a preview buffer, "stuck" on the second frame of the first burst. The stream has 8 such buffers
+  (the encoder's has 48), so nothing moved again, not even the bursts that Record sent for both. The likely
+  reading is that its high-speed pipeline fills the preview once a burst. With the encoder in every request
+  the platform asks for the preview once a burst, which is what that pipeline is built for.
+- **Only one capture result in a burst is measured.** For such a burst the platform receives one real result
+  and turns it into one a request, their `SENSOR_TIMESTAMP`s counted back from the real one at the nominal
+  interval: 3 of 4 at 120 fps and 7 of 8 at 240 are made up. So the app does not time the frames by their
+  results. **A frame's time is the timestamp the camera gave its buffer**, which the encoder hands back as
+  the presentation time, and the measured results serve for three things: the clock (next), `arrival` in the
+  frames file (each burst's last frame), and a check, whose worst difference is in the report.
+- **The encoder's presentation times are on another clock.** Android puts the buffers of a video encoder on
+  the monotonic clock, which stops while the phone sleeps, and `SENSOR_TIMESTAMP` is on the boot clock. The
+  app finds the constant between them by matching the first frames with the measured results, logs it, and
+  adds it to every presentation time.
+- **Manual controls.** The documentation of the constrained high-speed mode says that auto-exposure, auto
+  white balance and continuous autofocus are forced on: no manual exposure time, sensitivity or focus. What
+  it says keeps working: exposure compensation, the AE and AWB locks, the metering regions, the AF trigger,
+  zoom and crop, and the torch.
+
+**To be tested on the g60**, none of it tried yet: whether the times inside a burst are each frame's own
+(any variation of `dtMs` inside a burst would show it; exactly even intervals there beside uneven ones between
+bursts would mean that the camera makes them up); whether both
+streams flow at each mode, from the opening and after a change of mode; the exposure the auto picks under the ring light (the log
+has it every 20 s; at 120 fps it cannot be over 8.3 ms); which of the lock's two ways the
+camera obeys, and whether the lens then stays; whether a lock costs a burst.
+A normal session at 60 fps is where the manual exposure and focus of the g60 would work.
