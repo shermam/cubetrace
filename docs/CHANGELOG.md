@@ -5,6 +5,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+## 0.6.0 — 2026-12-31
+
+Phase 6 of `docs/PLAN.md`: all the eyes at once. The clip viewer plays every camera of an attempt as one
+picture, and a native Android camera app takes the Moto g60 to the 120 frames a second that a browser never
+gives it (30 there): it records at 1080p120 with every frame timed by the sensor, signs in to the account and
+sends its evidence there by itself, and joins the rig as any phone does. In its first session with the host
+(2026-12-31, 12 minutes, 8 solves) it dropped 4 frames of 89,328 and every clip came. Deployed at
+https://shermam.github.io/cubetrace/, the app as the APK of the Android workflow; `README.md`, "The desk rig",
+sets it up, and `docs/MANUAL-TESTS.md`, "After N3", tries it by daylight.
+
 ### Added
 
 - The clip viewer plays every camera of an attempt at once (T6.1; `README.md`, "Where the files are"):
@@ -12,6 +22,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   camera's lag applied, with one transport under it: play and pause (Space), a bar, a step of a frame
   (`,` and `.`), 0.25×, 0.5× and 1×, and whose sound is heard. The moves and the 3D cube follow the same
   clock. A double click on a tile shows it on the whole screen.
+- A native Android camera app (N1; `android/`, `android/README.md`): Camera2's high-speed session at 1920×1080
+  and 120 fps (1280×720 at 240 as a second mode), hardware HEVC, each frame's time from the sensor, Lock for the
+  focus, the exposure and the white balance, and a soak that measures its own drops, latencies and heat. Built and
+  signed by CI.
 - The native camera app signs in to the account and sends its evidence by itself (N2a; `android/README.md`,
   "What leaves the phone, and what never does"): diagnostics events beside the web app's, and each
   recording's report, CSV, frames files and log into the account's folder of the bucket, through the new
@@ -28,6 +42,11 @@ versions follow [Semantic Versioning](https://semver.org/).
   size, frame rate and marks ("late", in the cloud) are on its tile. The laptop's sound is on when the
   viewer opens (it started muted). The 3D cube's view and mirror are kept for the first tile's camera.
 - The Timer page's keys do nothing while the clip viewer is open, wherever the focus is.
+- A phone's clock sync that converged stays so on a Wi-Fi whose round trips are jittery but whose offset is
+  steady (N3; `docs/RTC.md` §4): it is withdrawn only when fewer than 6 samples are kept, when they spread by
+  over 10 ms, or when a clock moved. In the native app's first session it had flapped 14 times in 12 minutes.
+- The clip viewer's frame rate on a tile is the mean of the frames' intervals, not their median, which said 120.5
+  fps of a 120 fps clip (N3).
 - One key signs every debug build of the native app, in CI and on the owner's machine (N2a), so that a build
   installs over the one before. The first one needs an uninstall, which deletes the recordings on the phone.
 

@@ -8,15 +8,14 @@ on the cube's, its phases and, with the device's camera on, two video clips of i
 moves. Signed in, the sessions of every device end up in one dataset in the cloud, and a phone can
 film a laptop's session as a second camera, from another angle.
 
-**Status:** version 0.5.0: phase 5 of the [plan](docs/PLAN.md) (the rig's eyes and hands: every
-camera of the laptop records at once, every phone paired gets its own clips, each phone's picture is
-as large as the laptop's own with its health under it, its camera's controls are set from the laptop,
-and each camera's capture latency is measured per attempt) on top of phases 1 (the timer), 2 (the
-device's own camera), 3 (the cloud) and 4 (remote cameras: a phone signed in to the same account
-joins a laptop's session by a QR code, and its clips of each attempt come into the attempt on the
-laptop's clock), before the owner's round on the whole rig
-([`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md), "After T5"). What each version does is listed in
-[`docs/CHANGELOG.md`](docs/CHANGELOG.md).
+**Status:** version 0.6.0: phase 6 of the [plan](docs/PLAN.md) (all the eyes at once: the clip viewer plays
+every camera of an attempt as one picture, and a native Android camera app, [`android/`](android/README.md),
+films at 120 frames a second as a camera of the rig) on top of phases 1 (the timer), 2 (the device's own
+camera), 3 (the cloud), 4 (remote cameras: a phone signed in to the same account joins a laptop's session by a
+QR code, and its clips of each attempt come into the attempt on the laptop's clock) and 5 (the desk rig: every
+camera of the laptop and every phone at once, each with its health and its controls on the laptop), before the
+owner's daylight round ([`docs/MANUAL-TESTS.md`](docs/MANUAL-TESTS.md), "After N3"). What each version does is
+listed in [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
 ## Use it
 
@@ -301,6 +300,31 @@ may stay syncing: the clips are cut all the same, their windows widened by the c
 margin (half a second or more on each side), and the records say the sync had not converged. Then
 Add camera again for the second phone, while the first is connected: `phone-rear-2`.
 
+**The Moto g60 at 120 fps: the native app.** Chrome gives the g60's camera 30 frames a second; the native camera
+app ([`android/README.md`](android/README.md)) records it at 120, each frame timed by the sensor, and is a camera of
+the rig like any phone.
+
+1. *Install.* On GitHub, Actions → Android → the latest run on `main` → the artifact `cubetrace-camera-debug`;
+   unzip it and, the phone on its cable with USB debugging on, `adb install -r app-debug.apk` (it installs over the
+   one before, sign-in and settings kept).
+2. *Sign in*, at the top of its screen, with the MacBook's account.
+3. *Pair.* On the MacBook, Add camera as above; on the phone, **Pair**, then the 8 characters or "Scan the QR code"
+   (the phone's camera app would open the web page instead). It says "you are phone-rear here" and records by itself
+   until Leave. Keep the app on the screen: elsewhere its camera closes.
+4. *Lock the focus*, once the cube is where it is solved: on the MacBook, the phone's Camera controls → Focus →
+   Manual, which holds the focus, the exposure and the white balance together. Its other controls do not work at 120 fps.
+
+A second g60 is set up the same way, and is `phone-rear-2`: each has an installation id of its own, so two of one
+model are two cameras. What differs from a phone in Chrome: the MacBook shows a still of it every 2 s, not a live
+picture; its clips have no sound and are three times as large (a 20 s solve about 30 MB, 13 s to come over the
+owner's Wi-Fi, `docs/DEVICES.md`); it has no framing rectangle, so its sync check says "Start anyway"; and its lag is
+negative, about −40 ms, because its frames are timed before they are delivered. It wants light: at 120 fps a frame
+has 8 ms at most, and in a room lit at night the focus hunts.
+
+**The phone's web page is the fallback**: with the native app closed (one of the two has the camera at a time), the QR
+code scanned with the phone's camera app pairs the same phone from Chrome at 30 fps, with its live picture and all
+its controls, as a camera of its own installation.
+
 **Where to put the cameras.** Each phone on a stand (a tripod with a phone clamp), at an angle the
 MacBook's cameras do not have: from above, which sees every face as it turns, or from the side at
 about 45°, which sees the hands' grip; the webcam on a stand of its own at a third angle; mark each
@@ -481,6 +505,10 @@ measurements:
   back to Auto (not seen).
 - On a phone host, its front and rear cameras are two switches, but most Android phones cannot open
   both at once: the second says it could not open, and the first keeps recording.
+- The native camera app (`android/`) was tried in one session of 12 minutes, at night, with one phone: Lock from the
+  MacBook, thirty minutes of it, two phones at once and solves in quick succession (the transfers, at about 2 MB/s,
+  may queue) are the "After N3" round's to show. It sends the MacBook no live video, and its sharpness is not on the
+  scale of the MacBook's threshold, so the green or amber of its line says nothing.
 - Measurements still to come from the "After T5" round (`docs/DEVICES.md`): the MacBook's capture
   latency over forty solves, the MacBook with two cameras recording (its load), the USB webcam's
   latency, the phones' lags as remote cameras, a phone's warmth after twenty minutes, and what the
@@ -521,7 +549,8 @@ sends it once the network is back:
 **What uploads.** Each attempt of a real cube's session, once it is over and its clips are saved:
 its `attempt.json` (with the moves), each clip's MP4 and frame times (a paired phone's too), its
 `gyro.json`, and the session's `session.json` (again when it changes, once the session has been
-quiet for two minutes), into the
+quiet for two minutes: with a phone paired, whose clock sync changes it every minute, once the phone has
+left, or at the app's next start), into the
 bucket under `users/<your id>/sessions/<session id>/`. The files go two at a time, each through a
 URL that the account's Cloud Functions sign for its exact size and type, valid 15 minutes; a failure
 is tried again after 1 s, 2 s, 4 s, … up to 5 minutes, and a file the bucket refuses waits for
@@ -652,6 +681,7 @@ packages/capture/  @cubetrace/capture: the camera and the recording
   src/latency.ts, motion-lag.ts             the capture latency of each frame, and a solve's lag from its own moves (T5.3)
 firebase/          the Firestore rules and their tests (firebase.json and .firebaserc at the root: the project cubetrace-cacd9)
 functions/         the Cloud Functions: signUpload and confirmUpload, the signed uploads into the bucket (functions/README.md)
+android/           the native Android camera app (phase 6), in Kotlin: capture at 120 fps, sign-in, pairing (android/README.md)
 bucket/            the bucket's CORS policies, for Google Cloud Storage and Cloudflare R2, and how to set the bucket up
 fixtures/          real solves, cube identities, the round 1 exports (hardware/) and a second of encoded video (media/): the tests' reference data (read-only)
 docs/              plan, architecture, data model, toolchain, manual tests, devices, owner's actions, changelog, screenshots

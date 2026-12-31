@@ -239,9 +239,13 @@ sample says that a clock moved (the phone slept, and its clock stopped), and the
 that sample, rather than once enough such samples are kept for the spread to show it. The spread
 allowed was 3 ms until T4.2b: the ten trips of least round trip of a jittery Wi-Fi reach about 4 ms
 over the least, so their offsets spread by 2.5 to 3.5 ms, and 3 ms flapped as the band's count did;
-5 ms is a sixth of a frame at 30 fps, and still refuses a busy network (10 ms and more). `converged`
-is withdrawn when the window's samples no longer agree (the network got busy, a clock moved) and
-comes back once the window has turned over (two minutes). The record for `clock.cameras[label].remote`
+5 ms is a sixth of a frame at 30 fps, and still refuses a busy network (10 ms and more). Once
+converged, the sync is held to less (`REMOTE_CLOCK_HOLD`, N3): it is withdrawn only when fewer than 6
+samples are kept, when their spread passes 10 ms, or at a sample that says a clock moved, as above; and
+it comes back on the entry's terms, which after a clock moved takes the window's turning over (two
+minutes). Without that, the native g60's first session (2026-12-31: the least round trip 31 ms, the
+median 63 to 141) converged and was withdrawn 14 times in 12 minutes, while its offset held within 0.2
+ms. The record for `clock.cameras[label].remote`
 (`params`) is `{offsetMs, driftPpm, rttMs (the least round trip), samples (the kept ones),
 residualP95Ms, since (the host time of the oldest kept sample)}`; `window` gives the diagnostics the
 window's round trips, kept or not (their median and 95th percentile, how many, how many kept).
@@ -259,7 +263,12 @@ comparison) pinged every 2 s as it was, three pairings each:
 | Simulation | The band alone, pinged every 2 s | T4.2b |
 |---|---|---|
 | The home Wi-Fi: each leg 2.8 ms and a wait of 5 ms on average, one ping in 20 held 100 to 300 ms on its way to the phone (Wi-Fi power saving), so the least trip about 6 ms and the median 14; the phone 240 ms behind, drifting by 5 ppm; 20 minutes | kept 3 to 26 of 60 (10 to 12 at the median); converged after 98 to 104 s, withdrawn 13 to 15 times | converged after 10.5 to 12 s, never withdrawn; the offset within 1.1 to 1.5 ms of the truth at the 99th percentile of the samples while converged, 0.7 ms at the end (2.3 ms at worst: two samples of one pairing, while a drift of 50 ppm was fitted through ten samples) |
-| Two loaded pages of one browser: each leg 1 ms and a wait of 9 ms on average, so the least trip 2 to 3 ms and the median 16 to 19; 5 minutes | kept 1 to 10 of 60; converged after 130 s in one pairing, never in the two others | converged after 13.5 to 22 s, withdrawn 1 to 5 times; the offset within 1.9 ms while converged |
+| Two loaded pages of one browser: each leg 1 ms and a wait of 9 ms on average, so the least trip 2 to 3 ms and the median 16 to 19; 5 minutes | kept 1 to 10 of 60; converged after 130 s in one pairing, never in the two others | converged after 13.5 to 22 s, withdrawn 1 to 5 times (never since N3); the offset within 1.9 ms while converged |
+
+N3's is the native session's Wi-Fi: each leg 15.5 ms and a short wait, seven trips in ten held tens of ms
+or more on one leg, so the least trip 32 to 35 ms, the median 83 to 98 and the 95th percentile 202 to 310;
+12 minutes, eight pairings. By the entry's terms alone they are withdrawn 80 times in all (2 to 15 each);
+held, twice in all (six never), the offset within 5 ms of the truth at worst while converged.
 
 The drift fitted through the ten or so samples a jittery Wi-Fi keeps in two minutes is rough: on the
 home Wi-Fi's simulation, 3 to 16 ppm at the end for a true 5, and 23 to 50 ppm at worst while
@@ -843,6 +852,11 @@ What it is to the host, and where it differs from the web companion:
   sensor times are not on the phone's clock, both go through the arrivals, as the web's.) The motion comes from
   the preview, which a high-speed session gives 30 frames a second, on the whole frame at 64 × 36 (`sync-meter`:
   `path` `draw`); a solve's `motion` in `cut-done` is of the same pictures.
+- **Which lag is the finer**: the check's spread is the preview's, whose pictures are 33 ms apart, not the
+  clips', whose frames are 8.3: −40.3 ± 63 ms in the first session (`docs/DEVICES.md`), the picture ahead of the
+  cube's fitted turn. The host gives it to the later clips as `syncResidualMs`, as any camera's. Each solve
+  clip's own `motionLagMs` (T5.3), measured over all of the solve's turns, is the finer number (−37.4 ms at the
+  median of seven, within 3 ms of the check), and the one `cubetrace-ml` prefers.
 - **`controls`** (§11): a high-speed session keeps its exposure, focus and white balance automatic. The app
   lists `continuous` for each and, for the focus, `manual` too, which is its Lock: it holds the three together
   where they are (the other two then read `none`). `continuous`, or Reset to auto, undoes it. The answer comes

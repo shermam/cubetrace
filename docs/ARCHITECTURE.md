@@ -738,7 +738,9 @@ per attempt, once its record is final (solved or DNF, its clips saved or known a
   and the session's `session.json`, which rides with the newest of its attempts still to send, again
   whenever it changed since it was last confirmed, once it has stayed the same for two minutes:
   every attempt changes its summary, so a session being recorded sends it in its pauses and at its
-  end rather than with every attempt (each upload of it is a file of the day's quota). An attempt
+  end rather than with every attempt (each upload of it is a file of the day's quota); while a phone is
+  connected its clock sync changes the file every minute, so it goes two minutes after the phone left,
+  or at the next start when the page closed before. An attempt
   waits until its record is final: the recording says which attempts still have a clip, or a gyro
   file, to come (`ClipsInFlight`), a phone's clip 120 s at most after the attempt's end, a later one
   then going as an addition, signed alone with `attempt.json` (T4.2). Never a demo session (a

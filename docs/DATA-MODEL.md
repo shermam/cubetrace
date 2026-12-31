@@ -233,7 +233,7 @@ with two phones paired beside them an attempt has eight clips (sixteen files and
   "schema": 2,
   "id": "3f1c…",                         // UUID
   "createdMs": 1730640000000.0,          // host clock at creation
-  "app": {"version": "0.5.0", "commit": "abc1234"},
+  "app": {"version": "0.6.0", "commit": "abc1234"},
   "host": {"label": "office-mbp", "userAgent": "…", "platform": "macOS", "isPhone": false},
   "cube": {"model": "GAN 12 ui FreePlay", "hardware": "…", "firmware": "…", "gyro": true,
            "productDate": null},        // T3.7: the production date, when the cube says it
@@ -422,7 +422,9 @@ since T4.2, `converged`, whether the fit had converged when the record was writt
 convergence and in the records of each minute after it (T4.1), false for the estimate a remote
 camera's first cut relied on when it went before (T4.2, `docs/RTC.md` §9: the cuts never wait for
 the fit to converge, which a busy Wi-Fi may never let it do), which the convergence overwrites;
-absent from the records written before T4.2, which were all written at convergence. The entry's
+absent from the records written before T4.2, which were all written at convergence. Since N3 a fit
+that converged stays so through a spell of jittery round trips, withdrawn only under 6 samples kept, over
+10 ms of spread or when a clock moved (`docs/RTC.md` §4). The entry's
 own `rttMs` and `driftPpm` repeat the fit's. A remote camera's `offsetMs` is the lag its own sync
 check measured (T4.3, `docs/RTC.md` §10), 0 with the other clapperboard
 fields until that check: the check is the host's, on the cube's turns, with the motion measured by
@@ -432,7 +434,8 @@ phone's frames lag the cube on the host clock once converted: the camera's own l
 phone's delivery of the frame to its capture worker (which make a local camera's lag), plus what the
 clock estimate was off by during the check (a few ms on a converged fit: its `residualP95Ms`), which
 is why a remote camera's lag is measured on top of the clock sync rather than added to it. Positive
-when the frames come late, as they always do. The record in `remote` stays the clock sync's: its
+when the frames come late, as a browser's always do; negative for the native app's (N3: about −40 ms
+on the Moto g60), whose frames are timed by the sensor. The record in `remote` stays the clock sync's: its
 convergence and the records of each minute after it rewrite `remote`, `rttMs` and `driftPpm`, and
 keep the check's fields; the check writes the record it found there, or, when there was none yet,
 the clock estimate at its end. A local camera's entry has no `remote`, and the files written
@@ -461,7 +464,7 @@ check; the clock sync's records of each minute keep them as they are.
   "schema": 2,
   "session": "3f1c…",
   "index": 17,
-  "app": {"version": "0.5.0", "commit": "abc1234"},   // T3.7: the build that wrote the record
+  "app": {"version": "0.6.0", "commit": "abc1234"},   // T3.7: the build that wrote the record
   "scramble": "F2 U2 R B2 D' L B' L' B U2 L2 F2 U F2 U R2 D2 B2 U' L2 D'",
   "scrambledFacelets": "…54 chars…",
   "crossFace": "D",                      // null if DNF before cross
@@ -685,7 +688,7 @@ clip (phase 2):
   "schema": 2,
   "camera": "laptop",
   "segment": "solve",
-  "app": {"version": "0.5.0", "commit": "abc1234"},   // T3.7: the build that wrote the file
+  "app": {"version": "0.6.0", "commit": "abc1234"},   // T3.7: the build that wrote the file
   "t0HostMs": 1730640017211.9,           // the first frame, on the host clock
   "dtMs": [0, 33.4, 33.3, 33.3, 66.7, 33.3, …],   // per frame, the time since the previous one
   "keyframes": [0, 30, 60, …],           // the frames a decoder can start at
@@ -724,7 +727,7 @@ when the other is:
   "schema": 2,
   "camera": "phone-rear",
   "segment": "solve",
-  "app": {"version": "0.5.0", "commit": "abc1234"},
+  "app": {"version": "0.6.0", "commit": "abc1234"},
   "t0HostMs": 1730640017190.4,           // the first frame on the host clock, through `remote`
   "t0RemoteMs": 1730640020317.8,         // T4.2: the first frame on the phone's own clock
   "dtMs": [0, 33.3, 33.4, …],
@@ -1066,7 +1069,12 @@ their records, a 64-bit hash of the text uploaded (two FNV-1a passes), by which 
 a record changed since. `tries` 0, `error` null and `doneMs` null are left out. `scrambleShown` is
 the attempt's `events.scrambleShown`, which tells it from another attempt that took its index after
 Delete last (whose upload starts afresh). `session.json` is listed with the attempt it rides with,
-and `sessionJson` is the session's file last confirmed. A file `uploading` when the page went is
+and `sessionJson` is the session's file last confirmed. It goes once it has stayed the same for two
+minutes, and a paired phone's clock sync is written into it every minute while it is converged (§6), so
+**a session with a phone connected has no `session.json` in the bucket, or an old one, while its attempts are
+all there**: by design (T4.2a, N3), the file goes two minutes after the phone left, or, when the page is closed
+before that, at the app's next start on that device. Until then the index's session document (above) has the same
+fields. A file `uploading` when the page went is
 confirmed first at the next start (its PUT may have finished) and sent again only when the bucket
 does not have it. For an attempt this file does not know, or not as all done, the queue asks the
 index for its `upload`, and takes as done a file that the index confirmed with the same size: a device
@@ -1087,7 +1095,7 @@ coordinator's round report reads as the evidence of the manual rounds and the QA
   "schema": 1,
   "tsMs": 1790000012345.5,                       // when it happened: host ms (§1) on the device's clock
   "kind": "attempt.done",                         // what: a dotted lowercase name of the catalogue, ≤ 64 characters
-  "app": {"version": "0.5.0", "commit": "abc1234"}, // the build that wrote it, as session.json's app
+  "app": {"version": "0.6.0", "commit": "abc1234"}, // the build that wrote it, as session.json's app
   "device": {"label": "office-mbp", "platform": "macOS", "installed": false,
              "installation": "0a1b2c3d"},          // T5.6; and "model" where the browser gives one
   "session": "3f1c…",                             // the session it belongs to, when it belongs to one
@@ -1252,7 +1260,7 @@ it. Its schema version, 1, is its own (`packages/core/schema/gyro.schema.json`; 
   "schema": 1,
   "session": "3f1c…",
   "index": 17,
-  "app": {"version": "0.5.0", "commit": "abc1234"},   // the build that wrote the file
+  "app": {"version": "0.6.0", "commit": "abc1234"},   // the build that wrote the file
   "t0HostMs": 1730639998012.5,           // the first sample, on the host clock
   "dtMs": [0, 20.1, 19.9, …],            // per sample, the time since the previous one (§9's convention)
   "q": [x, y, z, w, x, y, z, w, …],      // unit quaternions, flat, four per sample, to 5 decimals
