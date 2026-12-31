@@ -4,9 +4,8 @@
 // 0.9 s early, done by the clip worker for every clip with sound: the audio band-passed (2 to 10 kHz,
 // the clicks' band, above the voices'), its level every millisecond, the rises of that level as the
 // onsets, their mean at the moves over the lags of −1.5 to +0.5 s. It differs from the script in two
-// constants: the loudest onsets are held to a ceiling, and
-// the mean is smoothed over 15 ms, not 7. Plain TypeScript, no browser API but
-// the decoder it is given: tested in Node.
+// constants: the loudest onsets are held to a ceiling, and the mean is smoothed over 15 ms, not 7.
+// Plain TypeScript, no browser API but the decoder it is given: tested in Node.
 import type { CutAudio } from './cut';
 
 /** The lags tried, ms after the cube's time of a move: a sound early by up to 1.5 s … */
@@ -25,8 +24,8 @@ export const MIN_CLICK_MOVES = 10;
 export const MIN_AUDIO_LAG_Z = 4.5;
 
 /**
- * Onsets louder than all but this share of the rises are held to it: otherwise a cube set down on the table, or a
- * word, weighs as much as dozens of clicks and makes a peak wherever a few moves meet it.
+ * Onsets louder than all but this share of the rises are held to it: otherwise a cube set down on the
+ * table, or a word, weighs as much as dozens of clicks and makes a peak wherever a few moves meet it.
  */
 const LOUDEST_SHARE = 0.02;
 
