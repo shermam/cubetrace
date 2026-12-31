@@ -3672,7 +3672,12 @@ moved" rule applied in both states; `remote-clock-sim.ts` gained `nativeWifi`, t
 native session (the least trip 31 ms, three trips in ten quick, the others held tens of ms on one
 leg), and the test replays it: the entry rule alone withdraws more than ten times a session, the hold
 at most twice over all seeds and not at all on most; two more tests for the kept samples coming and
-going around ten and for the withdrawal under 6 or over 10 ms. (2) The bounds stay; the viewer's
+going around ten and for the withdrawal under 6 or over 10 ms. The session's withdrawals came from
+the residuals' spread crossing 5 ms, not from the count: in a full window the kept samples cannot fall
+under 10 (T4.2b's floor). The rule that withdraws at a sample impossible for its round trip (a clock
+moved) stays in both states, against the contract's "only": without it a wrong offset could stay
+marked converged. One thing to watch in the daylight round: while playing, the viewer seeks a tile
+that is off by half a frame, which is 4.2 ms at 120 fps, so the phone's tile may stutter at 1×. (2) The bounds stay; the viewer's
 caption takes the mean of the steady intervals (`clipRate`), since the median of 8.3 and 8.4 said
 120.5 fps of a 120 fps clip; specs over a 120 fps clip in `clip-sync`, `clip-viewer`, `camera-format`,
 `remote-status` and `remote-cuts-service`. (3) `session.json` is by design: the queue sends it two
