@@ -246,6 +246,10 @@ export interface ClipReport {
    * its onsets averaged at the moves; null when it was not looked for.
    */
   readonly audioLagCostMs: number | null;
+  /** The sound was given up on after `AUDIO_LAG_TIMEOUT_MS`: no later clip of the run looks for it. */
+  readonly audioLagTimedOut: boolean;
+  /** The gaps in the clip's sound, ms in all (T6.2, `audioGapMs`): 0 for a whole one, or none. */
+  readonly audioGapMs: number;
 }
 
 /**

@@ -4,8 +4,12 @@ class FakeNode {
   connect(node: unknown): void {
     this.to.add(node);
   }
-  disconnect(): void {
-    this.to.clear();
+  disconnect(node?: unknown): void {
+    if (node === undefined) {
+      this.to.clear();
+    } else {
+      this.to.delete(node);
+    }
   }
 }
 
@@ -17,6 +21,13 @@ class FakeSource extends FakeNode {
 
 class FakeDelay extends FakeNode {
   readonly delayTime = { value: 0 };
+  constructor(readonly maxSeconds: number) {
+    super();
+  }
+}
+
+class FakeGain extends FakeNode {
+  readonly gain = { value: 1 };
 }
 
 /** The Web Audio API as the clip viewer uses it (T6.2): suspended until the test runs it. */
@@ -66,18 +77,40 @@ export class FakeAudioContext extends EventTarget {
     return source;
   }
 
-  createDelay(): FakeDelay {
-    const delay = new FakeDelay();
+  createGain(): FakeGain {
+    return new FakeGain();
+  }
+
+  createDelay(maxSeconds = 1): FakeDelay {
+    const delay = new FakeDelay(maxSeconds);
     this.delays.push(delay);
     return delay;
   }
 
-  /** How long after `element` its sound reaches the speakers, s; null when it does not. */
+  /**
+   * How long after `element` its sound reaches the speakers, s; null when it does not. An element in
+   * the graph must always lead to the speakers some way, silent or not: else it would not play.
+   */
   heardAfter(element: HTMLMediaElement): number | null {
     const source = this.#sources.find((node) => node.element === element);
-    const [delay, ...others] = [...(source?.to ?? [])];
-    return others.length === 0 && delay instanceof FakeDelay && delay.to.has(this.destination)
-      ? delay.delayTime.value
-      : null;
+    const after = [...(source?.to ?? [])];
+    if (
+      source !== undefined &&
+      !after.some((node) => node instanceof FakeGain && node.gain.value === 0)
+    ) {
+      throw new Error('The element leads nowhere: it would stand still.');
+    }
+    const delays = after.filter((node) => node instanceof FakeDelay);
+    if (delays.length > 1) {
+      throw new Error('The element is heard twice.');
+    }
+    const delay = delays.at(0);
+    if (delay === undefined || !delay.to.has(this.destination)) {
+      return null;
+    }
+    if (delay.delayTime.value > delay.maxSeconds) {
+      throw new Error('The delay is longer than it can hold.');
+    }
+    return delay.delayTime.value;
   }
 }

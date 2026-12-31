@@ -11,7 +11,7 @@
 // worker's global scope.
 import type { OpfsDirectoryHandle } from '@cubetrace/storage';
 
-import { measureAudioLag, type AudioDecoding, type AudioLag } from './audio-lag';
+import { audioGapMs, measureAudioLag, type AudioDecoding, type AudioLag } from './audio-lag';
 import { SESSIONS_FOLDER } from './clip-files';
 import { deleteClipIf, writeClip } from './clip-writer';
 import { frameIntervalOf } from './latency';
@@ -39,7 +39,8 @@ export interface ClipWorkerEnvironment {
 
 /**
  * How long the lag of a clip's sound may take, ms (T6.2): a fraction of a second for a solve's; a
- * decoder that never answers must not hold the clip.
+ * decoder that never answers must not hold the clip, nor, one clip after another, those after it: the
+ * lag is then not looked for any more in the run.
  */
 export const AUDIO_LAG_TIMEOUT_MS = 5000;
 
@@ -52,6 +53,8 @@ export class ClipWorker {
   readonly #env: ClipWorkerEnvironment;
   /** The end of the last job queued. */
   #queue: Promise<void> = Promise.resolve();
+  /** The decoder did not answer once (`AUDIO_LAG_TIMEOUT_MS`): the sound's lag is not looked for. */
+  #decoderStuck = false;
 
   constructor(env: ClipWorkerEnvironment) {
     this.#env = env;
@@ -102,6 +105,8 @@ export class ClipWorker {
           audioConfigMade: info.audio !== null && job.audio.configMade,
           frameIntervalMs: frameIntervalOf(frames.dtMs),
           audioLagCostMs: sound.costMs,
+          audioLagTimedOut: sound.timedOut,
+          audioGapMs: job.cut.audio === null ? 0 : audioGapMs(job.cut.audio.chunks),
         },
         // The solve's motion (T5.3) goes on to the window, which finds the camera's lag from it.
         motion: job.motion,
@@ -115,28 +120,46 @@ export class ClipWorker {
    * The lag of the clip's sound by the cube's clicks (T6.2) and what finding it took; nulls when it
    * cannot be looked for. Sound that cannot be decoded costs the clip nothing but this.
    */
-  async #audioLag(
-    job: ClipJob,
-  ): Promise<{ readonly lag: AudioLag | null; readonly costMs: number | null }> {
+  async #audioLag(job: ClipJob): Promise<SoundLag> {
     const { audio, video, frames } = job.cut;
     const moves = job.request.movesHostMs ?? [];
     const first = video.chunks.at(0);
     const decoding = this.#env.decoding ?? null;
-    if (audio === null || first === undefined || decoding === null || moves.length === 0) {
-      return { lag: null, costMs: null };
+    if (
+      audio === null ||
+      first === undefined ||
+      decoding === null ||
+      moves.length === 0 ||
+      this.#decoderStuck
+    ) {
+      return { lag: null, costMs: null, timedOut: false };
     }
     const begun = performance.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const aborter = new AbortController();
     const lag = await Promise.race([
-      measureAudioLag(decoding, audio, first.timestampUs, frames.t0HostMs, moves).catch(() => null),
+      measureAudioLag(
+        decoding,
+        audio,
+        first.timestampUs,
+        frames.t0HostMs,
+        moves,
+        aborter.signal,
+      ).catch(() => null),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => {
+          this.#decoderStuck = true;
+          aborter.abort();
           resolve(null);
         }, AUDIO_LAG_TIMEOUT_MS);
       }),
     ]);
     clearTimeout(timer);
-    return { lag, costMs: Math.round(performance.now() - begun) };
+    return {
+      lag,
+      costMs: Math.round(performance.now() - begun),
+      timedOut: aborter.signal.aborted,
+    };
   }
 
   async #delete(request: DeleteClipRequest): Promise<void> {
@@ -181,6 +204,14 @@ async function stagingRoot(
   const sessions = await folder.getDirectoryHandle(SESSIONS_FOLDER, { create: true });
   await sessions.getDirectoryHandle(sessionId, { create: true });
   return folder;
+}
+
+/** What looking for the lag of a clip's sound gave (T6.2). */
+interface SoundLag {
+  readonly lag: AudioLag | null;
+  /** What it took, ms; null when it was not looked for. */
+  readonly costMs: number | null;
+  readonly timedOut: boolean;
 }
 
 /** The scope's `AudioDecoder` and `EncodedAudioChunk`; null where it lacks one. */

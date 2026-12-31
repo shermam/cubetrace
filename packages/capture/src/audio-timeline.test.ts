@@ -64,6 +64,19 @@ describe('AudioTimeline', () => {
     expect(Math.abs(back[back.length - 1] - stamped * 0.9999)).toBeLessThan(21_000);
   });
 
+  it("keeps the encoder's own timestamps when it does not say how long its chunks are", () => {
+    const timeline = new AudioTimeline(RATE);
+    for (let k = 0; k < 100; k++) {
+      timeline.input(k * 10_000, 480, k * 10 + 5);
+    }
+    for (let k = 0; k < 45; k++) {
+      const stamped = Math.round((k * CHUNK * 1e6) / RATE);
+      const placed = timeline.place(stamped, 0);
+      expect(placed?.timestampUs).toBe(stamped);
+      expect(placed?.arrivalHostMs).toBeCloseTo(stamped / 1000 + 5, 6);
+    }
+  });
+
   it('knows nothing of a chunk without an input', () => {
     expect(new AudioTimeline(RATE).place(0, CHUNK_US)).toBeNull();
   });

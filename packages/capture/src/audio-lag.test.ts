@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ClickBand,
   MIN_AUDIO_LAG_Z,
+  audioGapMs,
   clickLag,
   measureAudioLag,
   type AudioDecoding,
@@ -70,7 +71,7 @@ function measure(samples: Float32Array, moves: readonly number[]): AudioLag | nu
 }
 
 describe('clickLag', () => {
-  it.each([0, 26, -896, -1400, 450])("finds the clicks %d ms from the cube's time", (lagMs) => {
+  it.each([0, 26, -896, -2400, 450])("finds the clicks %d ms from the cube's time", (lagMs) => {
     const moves = solveMoves();
     const lag = measure(room(moves, lagMs), moves);
     expect(Math.abs((lag?.lagMs ?? Number.NaN) - lagMs)).toBeLessThanOrEqual(10);
@@ -87,8 +88,12 @@ describe('clickLag', () => {
   });
 });
 
-/** A decoder whose chunks are their samples (stereo, the second channel silent). */
-function fakeDecoding(options: { fail?: boolean } = {}): {
+/**
+ * A decoder whose chunks are their samples (stereo, the second channel silent), timed as Chrome's: by
+ * counting samples from the first chunk, whatever the timestamps of the chunks after it. `hang`: its
+ * flush settles only when it is closed.
+ */
+function fakeDecoding(options: { fail?: boolean; hang?: boolean } = {}): {
   decoding: AudioDecoding;
   closed: () => number;
 } {
@@ -98,6 +103,9 @@ function fakeDecoding(options: { fail?: boolean } = {}): {
   }
   class Decoder {
     state: CodecState = 'unconfigured';
+    #firstUs: number | null = null;
+    #samples = 0;
+    #giveUp: (error: DOMException) => void = () => undefined;
     constructor(
       readonly init: { output(data: DecodedAudio): void; error(error: DOMException): void },
     ) {}
@@ -111,8 +119,11 @@ function fakeDecoding(options: { fail?: boolean } = {}): {
       }
       const { timestamp, data } = (chunk as Chunk).init;
       const samples = new Float32Array(data as ArrayBuffer);
+      this.#firstUs ??= timestamp;
+      const countedUs = this.#firstUs + Math.round((this.#samples * 1e6) / RATE);
+      this.#samples += samples.length;
       this.init.output({
-        timestamp,
+        timestamp: countedUs,
         sampleRate: RATE,
         numberOfFrames: samples.length,
         numberOfChannels: 2,
@@ -125,10 +136,15 @@ function fakeDecoding(options: { fail?: boolean } = {}): {
       });
     }
     flush(): Promise<void> {
-      return Promise.resolve();
+      return options.hang === true
+        ? new Promise((_, reject) => {
+            this.#giveUp = reject;
+          })
+        : Promise.resolve();
     }
     close(): void {
       this.state = 'closed';
+      this.#giveUp(new DOMException('closed', 'AbortError'));
     }
   }
   return {
@@ -175,12 +191,31 @@ describe('measureAudioLag', () => {
     }
   });
 
-  it('hears a gap in the sound as a gap', async () => {
+  it('does not measure a sound with a gap, which the decoder does not see', async () => {
     const { decoding } = fakeDecoding();
     const audio = cutOf(room(moves, 20), 0, 0);
     const holed = { ...audio, chunks: audio.chunks.filter((_, k) => k < 60 || k > 110) };
     const lag = await measureAudioLag(decoding, holed, 0, T0_HOST_MS, host);
-    expect(Math.abs((lag?.lagMs ?? Number.NaN) - 20)).toBeLessThanOrEqual(10);
+    expect(lag).toBeNull();
+    // The 51 chunks left out, 21.3 ms each; steps of the timeline's corrections are no gap.
+    expect(audioGapMs(holed.chunks)).toBe(1088);
+    expect(audioGapMs(audio.chunks)).toBe(0);
+    const stepped = audio.chunks.map((chunk, k) =>
+      k < 60 ? chunk : { ...chunk, timestampUs: chunk.timestampUs + 25_000 },
+    );
+    expect(audioGapMs(stepped)).toBe(0);
+    expect(
+      await measureAudioLag(decoding, { ...audio, chunks: stepped }, 0, T0_HOST_MS, host),
+    ).not.toBeNull();
+  });
+
+  it('closes a decoder that does not answer when it is told to stop', async () => {
+    const { decoding } = fakeDecoding({ hang: true });
+    const aborter = new AbortController();
+    const audio = cutOf(room(moves, 0), 0, 0);
+    const measuring = measureAudioLag(decoding, audio, 0, T0_HOST_MS, host, aborter.signal);
+    aborter.abort();
+    await expect(measuring).rejects.toThrow('closed');
   });
 
   it('says nothing of a cut it cannot measure, and rejects sound that does not decode', async () => {

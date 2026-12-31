@@ -37,6 +37,8 @@ export const CLIP_AS_ASKED: ClipReport = {
   audioConfigMade: false,
   frameIntervalMs: 33.3,
   audioLagCostMs: null,
+  audioLagTimedOut: false,
+  audioGapMs: 0,
 };
 
 /** The counters of a pipeline that has buffered `seconds`. */

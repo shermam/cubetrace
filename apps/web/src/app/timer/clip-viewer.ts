@@ -1174,6 +1174,7 @@ export class ClipViewer {
         this.speakers.keep(videos);
         const video = videos.find((element) => element.dataset['file'] === heard?.clip.file);
         if (!ready || heard === null || video === undefined) {
+          this.speakers.hear(null);
           return;
         }
         const delayMs = soundDelayMs(heard.clip);
@@ -1321,7 +1322,7 @@ export class ClipViewer {
     if (heard !== null && soundDelayMs(heard.clip) > 0) {
       this.speakers.start();
     }
-    this.speakers.flush();
+    this.speakers.play();
     this.playing.set(true);
     this.startBy = this.now() + START_MS;
     this.placeTiles();
@@ -1351,7 +1352,7 @@ export class ClipViewer {
   /** Stops the master clock. */
   private halt(): void {
     this.playing.set(false);
-    this.speakers.flush();
+    this.speakers.stop();
     this.startBy = null;
     this.settling.clear();
     if (this.frameHandle !== null) {
@@ -1401,7 +1402,9 @@ export class ClipViewer {
     if (this.ready()) {
       this.goTo(seconds, true);
       this.setAnchor();
-      this.speakers.flush();
+      if (this.playing()) {
+        this.speakers.jump();
+      }
     }
   }
 

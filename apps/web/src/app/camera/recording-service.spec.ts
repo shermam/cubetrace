@@ -1372,7 +1372,7 @@ describe('RecordingService: the capture latency and the motion lag (T5.3)', () =
         audioLagMs: 26,
         audioLagZ: 5.6,
       },
-      { frameIntervalMs: 33.3, audioLagCostMs: 90 },
+      { frameIntervalMs: 33.3, audioLagCostMs: 90, audioLagTimedOut: true, audioGapMs: 1088 },
       motionOf(record, 80),
     );
     await settle();
@@ -1409,6 +1409,8 @@ describe('RecordingService: the capture latency and the motion lag (T5.3)', () =
       audioLagMs: 26,
       audioLagZ: 5.6,
       audioLagCostMs: 90,
+      audioLagTimedOut: true,
+      audioGapMs: 1088,
       pipeline: { waitingShare: 0, queueMax: 2, pendingMax: 1 },
     });
     expect(clip).toMatchObject({ audioLagMs: 26, audioLagZ: 5.6 });

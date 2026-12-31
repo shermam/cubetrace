@@ -7,8 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- The clip viewer holds the sound back until its picture (T6.2): by the camera's lag, and by the sound's own lead
-  where a clip's `audioLagMs` says it has one. After a pause, a jump or a change of speed the sound comes back after
+- The clip viewer holds the sound back until its picture (T6.2): by the camera's lag less the sound's
+  own, where a clip's `audioLagMs` says it. After a pause, a jump or a change of speed the sound comes back after
   that delay. A sound more than 2 s early is not played, and its tile says so.
 
 ### Added

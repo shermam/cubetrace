@@ -925,6 +925,9 @@ export class CameraRecording {
         audioLagMs: clip.audioLagMs ?? null,
         audioLagZ: clip.audioLagZ ?? null,
         audioLagCostMs: report.audioLagCostMs,
+        // Once a run: the decoder did not answer, and the later clips' lags are not looked for.
+        ...(report.audioLagTimedOut ? { audioLagTimedOut: true } : {}),
+        audioGapMs: report.audioGapMs,
         pipeline: { ...pipelineSummary(this.recentStats, startHostMs, endHostMs + 2000) },
       },
       { session: attempt.session, attempt: attempt.index },

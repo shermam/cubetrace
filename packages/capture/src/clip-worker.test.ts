@@ -2,11 +2,11 @@ import { ATTEMPT_SCHEMA, type VideoClip } from '@cubetrace/core';
 import { FakeDirectoryHandle } from '@cubetrace/storage';
 import { Ajv2020 } from 'ajv/dist/2020';
 import { ALL_FORMATS, BufferSource, Input } from 'mediabunny';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AudioDecoding, DecodedAudio } from './audio-lag';
 import { CaptureWorker, type FrameLike } from './capture-worker';
-import { ClipWorker } from './clip-worker';
+import { AUDIO_LAG_TIMEOUT_MS, ClipWorker } from './clip-worker';
 import { cut, type Cut } from './cut';
 import { frameIntervalOf } from './latency';
 import {
@@ -161,6 +161,8 @@ describe('ClipWorker', () => {
       // T5.3: the clip's own cadence, from its frames file.
       frameIntervalMs: frameIntervalOf(sample.frames.dtMs),
       audioLagCostMs: null,
+      audioLagTimedOut: false,
+      audioGapMs: 0,
     });
     expect(reportOf(posted.at(-1)).frameIntervalMs).toBeGreaterThan(30);
     const mp4 = root.files().get(`${FOLDER}/laptop.solve.mp4`)?.bytes;
@@ -246,7 +248,7 @@ describe('ClipWorker', () => {
     await worker.handle(job(1, { movesHostMs }, sample));
     const clip = clipOf(posted.at(-1));
     expect(Math.abs((clip.audioLagMs ?? 0) + 200)).toBeLessThanOrEqual(8);
-    expect(clip.audioLagZ).toBeGreaterThan(4.5);
+    expect(clip.audioLagZ).toBeGreaterThan(5);
     expect(reportOf(posted.at(-1)).audioLagCostMs).toBeGreaterThanOrEqual(0);
 
     fails = true;
@@ -254,6 +256,52 @@ describe('ClipWorker', () => {
     expect(clipOf(posted.at(-1))).toMatchObject({ audioLagMs: null, audioLagZ: null });
     // Not looked for without the moves.
     await worker.handle(job(3, {}, sample));
+    expect(reportOf(posted.at(-1)).audioLagCostMs).toBeNull();
+  });
+
+  it('gives up on a decoder that never answers, closes it, and does not ask again (T6.2)', async () => {
+    let made = 0;
+    let closed = 0;
+    class Stuck {
+      state: CodecState = 'configured';
+      constructor() {
+        made += 1;
+      }
+      configure(): void {
+        this.state = 'configured';
+      }
+      decode(): void {
+        // Never answers.
+      }
+      flush(): Promise<void> {
+        return new Promise(() => undefined);
+      }
+      close(): void {
+        this.state = 'closed';
+        closed += 1;
+      }
+    }
+    const { worker, posted } = await clipWorker({
+      AudioDecoder: Stuck,
+      EncodedAudioChunk: Object,
+    } as unknown as AudioDecoding);
+    const sample = readMediaSample();
+    const movesHostMs = Array.from({ length: 20 }, (_, k) => sample.frames.t0HostMs + 40 * k);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const first = worker.handle(job(1, { movesHostMs }, sample));
+      while (made === 0) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      await vi.advanceTimersByTimeAsync(AUDIO_LAG_TIMEOUT_MS);
+      await first;
+      await worker.handle(job(2, { movesHostMs }, sample));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect([made, closed]).toEqual([1, 1]);
+    expect(posted.map((message) => clipOf(message).audioLagMs)).toEqual([null, null]);
+    expect(posted.map((message) => reportOf(message).audioLagTimedOut)).toEqual([true, false]);
     expect(reportOf(posted.at(-1)).audioLagCostMs).toBeNull();
   });
 
@@ -313,6 +361,8 @@ describe('ClipWorker', () => {
       audioConfigMade: false,
       frameIntervalMs: frameIntervalOf(sample.frames.dtMs),
       audioLagCostMs: null,
+      audioLagTimedOut: false,
+      audioGapMs: 0,
     });
     expect(root.files().get(`${FOLDER}/laptop.scramble.mp4`)?.bytes.length).toBe(clip.bytes);
   });

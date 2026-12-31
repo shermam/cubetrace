@@ -506,7 +506,7 @@ check; the clock sync's records of each minute keep them as they are.
      "captureLatencyMs": {"p50": 3.9, "p95": 10.5, "basis": "timestamp"},   // T5.3
      "encodeLatencyMs": {"p50": 18.3, "p95": 26.1},
      "motionPeakMs": 62.4, "motionSpreadMs": 48.5, "motionLagMs": 56.4,
-     "audioLagMs": 25, "audioLagZ": 5.6}  // T6.2
+     "audioLagMs": 25, "audioLagZ": 5.9}  // T6.2
                                          // "local": false once the MP4 left the device (T3.3;
                                          // written until T4.2a only)
   ],
@@ -659,12 +659,20 @@ T5.3.
 clip; negative when the sound leads. The clip worker decodes the clip's sound once, after writing the
 clip, and takes its onsets: the rises, a millisecond apart, of its level between 2 and 10 kHz, the
 loudest 2% of them held to one height so that a knock on the table does not outweigh the clicks. Their
-mean at the segment's moves, over the lags from −1,500 to +500 ms and smoothed over 15 ms, peaks at the
+mean at the segment's moves, over the lags from −2,500 to +500 ms and smoothed over 15 ms, peaks at the
 lag; `audioLagZ` is how far that peak stands above the mean over all the lags, in their standard
 deviations. Both are null without sound (so for every camera but the one the microphone records with,
 and for the phones, whose clips the host does not measure), with fewer than 10 moves within the sound,
-and when no lag stands out (`audioLagZ` under 4.5: moves put at random reach it about once in a hundred
-clips, so that a single clip's lag far from its session's is chance). It is a lag of the sound against
+when no lag stands out (`audioLagZ` under 5: moves put at random reach it in about one clip in a hundred,
+so that a single clip's lag far from its session's is chance; a sound over 2.5 s early is not found), and
+when the sound has a **gap** (more than 40 ms between two of its chunks: audio lost before the encoder
+within the clip). Browsers' decoders count samples from the first chunk, so that they, and most likely the
+players, hear the sound after a gap early by it: no one lag would hold for the clip (`audioGapMs` in the
+`clip.saved` event, `docs/DIAGNOSTICS.md`, says how long the gaps are). **A null is common on short
+segments, and says nothing of the sound**: in a simulation where 70% of the moves click, within ±15 ms, in
+white noise, the lag is not found in about 44 clips of 60 with 10 moves, 26 to 40 of 60 with 20, 19 to 27
+of 60 with 30 and 2 to 6 of 60 with 60. So many scramble clips have none; read a session's lag from its
+solves. It is a lag of the sound against
 the cube, `syncResidualMs` of the picture against the cube: the sound comes before the picture of the
 same turn by `syncResidualMs − audioLagMs`. Both fields are absent from the files written before T6.2,
 among them the clips of 2026-12-31 whose sound is 0.9 s early (`docs/DEVICES.md`, "Audio").

@@ -3,13 +3,13 @@
 // sound is recorded with. The coordinator's measurement of 2026-12-31, which found the laptop's sound
 // 0.9 s early, done by the clip worker for every clip with sound: the audio band-passed (2 to 10 kHz,
 // the clicks' band, above the voices'), its level every millisecond, the rises of that level as the
-// onsets, their mean at the moves over the lags of −1.5 to +0.5 s. It differs from the script in two
+// onsets, their mean at the moves over the lags of −2.5 to +0.5 s. It differs from the script in two
 // constants: the loudest onsets are held to a ceiling, and the mean is smoothed over 15 ms, not 7.
 // Plain TypeScript, no browser API but the decoder it is given: tested in Node.
 import type { CutAudio } from './cut';
 
-/** The lags tried, ms after the cube's time of a move: a sound early by up to 1.5 s … */
-export const AUDIO_LAG_FROM_MS = -1500;
+/** The lags tried, ms after the cube's time of a move: a sound early by up to 2.5 s … */
+export const AUDIO_LAG_FROM_MS = -2500;
 /** … or late by up to 0.5 s. */
 export const AUDIO_LAG_TO_MS = 500;
 
@@ -18,10 +18,10 @@ export const MIN_CLICK_MOVES = 10;
 
 /**
  * A peak stands out when it is this many standard deviations above the mean over all the lags. The
- * three clips the method was made on have 5.1 to 6.5; the same moves with the intervals between them
- * shuffled, 400 times a clip, have 4.5 to 4.8 at their 99th percentile (docs/DEVICES.md).
+ * three clips the method was made on have 5.6 to 7.4; the same moves with the intervals between them
+ * shuffled, 2,000 times a clip, have 4.5 to 5.1 at their 99th percentile (docs/DEVICES.md).
  */
-export const MIN_AUDIO_LAG_Z = 4.5;
+export const MIN_AUDIO_LAG_Z = 5;
 
 /**
  * Onsets louder than all but this share of the rises are held to it: otherwise a cube set down on the
@@ -81,7 +81,9 @@ class Biquad {
 
 /**
  * The level of a clip's sound in the clicks' band, a value a millisecond from the clip's first frame.
- * The audio comes block by block, in order, each at its own time, so that a gap stays a gap.
+ * The audio comes block by block, in order, each at the time the decoder gives it. The decoder counts
+ * samples from the first chunk, as the encoder does, so that a gap between the chunks is not in those
+ * times: a sound with one is not measured (`audioGapMs`).
  */
 export class ClickBand {
   readonly #sampleRate: number;
@@ -208,11 +210,32 @@ export interface AudioDecoding {
   readonly EncodedAudioChunk: new (init: EncodedAudioChunkInit) => EncodedAudioChunk;
 }
 
+/** Chunks further apart than this, ms, leave a gap in the sound; under it, the timeline's corrections. */
+export const AUDIO_HOLE_MS = 40;
+
+/**
+ * The gaps between a cut's audio chunks, ms in all: 0 for a whole sound. Neither the decoder here nor,
+ * most likely, a player sees them: both count samples, so that the sound after a gap comes early by it,
+ * and no single lag says where the sound is.
+ */
+export function audioGapMs(chunks: CutAudio['chunks']): number {
+  let sumMs = 0;
+  for (let k = 1; k < chunks.length; k++) {
+    const before = chunks[k - 1];
+    const gapMs = (chunks[k].timestampUs - before.timestampUs - before.durationUs) / 1000;
+    if (gapMs > AUDIO_HOLE_MS) {
+      sumMs += gapMs;
+    }
+  }
+  return Math.round(sumMs);
+}
+
 /**
  * The lag of a cut's sound behind the cube's time by the clicks of `movesHostMs` (host ms, by the
  * attempt's clock fit), decoded once: the chunks as the clip has them, placed on the frames' clock
  * (`rebaseMs`), the first frame at `firstFrameUs` (its timestamp) and `t0HostMs`. Null as `clickLag`,
- * and without a decoder config or chunks; rejects when the audio cannot be decoded.
+ * and without a decoder config or chunks, or with a gap in the sound (`audioGapMs`); rejects when the
+ * audio cannot be decoded, and once `signal` aborts, which closes the decoder.
  */
 export async function measureAudioLag(
   decoding: AudioDecoding,
@@ -220,9 +243,15 @@ export async function measureAudioLag(
   firstFrameUs: number,
   t0HostMs: number,
   movesHostMs: readonly number[],
+  signal?: AbortSignal,
 ): Promise<AudioLag | null> {
   const config = audio.decoderConfig;
-  if (config === null || audio.chunks.length === 0 || movesHostMs.length < MIN_CLICK_MOVES) {
+  if (
+    config === null ||
+    audio.chunks.length === 0 ||
+    movesHostMs.length < MIN_CLICK_MOVES ||
+    audioGapMs(audio.chunks) > 0
+  ) {
     return null;
   }
   let band: ClickBand | undefined;
@@ -242,6 +271,12 @@ export async function measureAudioLag(
       failure ??= error;
     },
   });
+  const close = (): void => {
+    if (decoder.state !== 'closed') {
+      decoder.close();
+    }
+  };
+  signal?.addEventListener('abort', close, { once: true });
   try {
     decoder.configure(config);
     for (const { type, timestampUs, durationUs, data } of audio.chunks) {
@@ -256,9 +291,8 @@ export async function measureAudioLag(
     }
     await decoder.flush();
   } finally {
-    if (decoder.state !== 'closed') {
-      decoder.close();
-    }
+    signal?.removeEventListener('abort', close);
+    close();
   }
   if (failure !== undefined) {
     throw failure instanceof Error ? failure : new Error('The audio could not be decoded.');

@@ -162,9 +162,9 @@ What the clips' sound showed in round 2, and what each device's microphone says 
 
   | Session | Clip | Script | App (`audioLagZ`) |
   |---|---|---|---|
-  | by day, 0.6.0, both host cameras started in the same second | attempt 10, solve | −896 ms | −896 ms (6.5) |
-  | the same | attempt 30, scramble | −911 ms | −895 ms (5.1) |
-  | the night before, the cameras started 20 s apart | attempt 8, solve | +26 ms | +25 ms (5.6) |
+  | by day, 0.6.0, both host cameras started in the same second | attempt 10, solve | −896 ms | −896 ms (7.4) |
+  | the same | attempt 30, scramble | −911 ms | −895 ms (5.6) |
+  | the night before, the cameras started 20 s apart | attempt 8, solve | +26 ms | +25 ms (5.9) |
 
   Chrome's audio encoders stamp their chunks by counting samples from the first input, whatever the
   timestamps of the inputs after it (seen in Chromium 158 with Opus: ten inputs after a gap of 0.9 s are
@@ -174,9 +174,16 @@ What the clips' sound showed in round 2, and what each device's microphone says 
   browser to say which audio it encodes; the microphone's stream keeps half a second meanwhile. Delaying
   that answer by 1.6 s in Chromium gives clips like the day's: the sound ends 0.7 s before the picture. That the
   answer was that slow on the MacBook, with two cameras starting at once, is inferred: nothing recorded it.
-  Since T6.2 the chunks are placed by the inputs their samples came from.
-- The method's margin: the three clips' moves with the intervals between them shuffled, 400 times each,
-  give an `audioLagZ` of 4.5 to 4.8 at the 99th percentile, against 5.1 to 6.5 for the true ones. Its cost,
+  Since T6.2 the chunks are placed by the inputs their samples came from. Chrome's `AudioDecoder` counts
+  samples in the same way (Chromium 158: 900 ms added to the timestamps from one chunk on do not show in the
+  times of what it decodes), so a gap within a clip is not measured (`audioGapMs`, `docs/DIAGNOSTICS.md`).
+- The method's margin, over its lags of −2.5 to +0.5 s: the three clips' moves with the intervals between
+  them shuffled, 2,000 times each, give an `audioLagZ` of 4.5 to 5.1 at the 99th percentile, against 5.6 to
+  7.4 for the true ones; the lag is kept from 5 up. It misses more than it invents. Simulated (70% of the
+  moves clicking, ±15 ms of jitter, white noise, clicks 5 and 25 times the noise, 36 runs of 60 clips): no
+  lag in 37 to 49 of 60 clips with 10 moves, 26 to 40 with 20, 19 to 27 with 30, 2 to 6 with 60; a false one
+  in 9 of 2,160 clips whose clicks were not the moves'. Louder clicks do no better, since the loudest onsets
+  are held to a ceiling. So expect many scramble clips without a lag. Its cost,
   in Chromium 158 on the four virtual CPUs of the coordination container, with the clips' sound as Opus: 120
   to 270 ms for a clip of 13 to 20 s, about 10 ms per second of sound.
 

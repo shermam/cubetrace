@@ -1519,8 +1519,10 @@ speakers with a cable (a Bluetooth pair adds its own delay, which the viewer mak
 - [ ] A sync check of the laptop's camera, then five solves.
 - [ ] Open three of them in the clip viewer, the sound on `laptop`. At 1×, the clicks fall on the turns, from the first
   turn on. At 0.25× too: after Play, a jump or a change of speed the sound takes a moment to come.
-- [ ] Pause in the middle of a solve: the sound stops with the picture.
+- [ ] Pause in the middle of a solve: the sound stops with the picture, and nothing is heard after. Drag the bar while it
+  plays, and choose Sound → none: the same.
 - [ ] One solve of the day session of 2026-12-31, for comparison: its clicks still come before the turns, since its record
   has no `audioLagMs`.
 - [ ] Nothing to write down of the lags: the coordinator reads `audioLagMs`, `audioLagZ` and `audioLagCostMs` in
-  `clip.saved`. The laptop's clips should be within ±60 ms.
+  `clip.saved`. The laptop's solve clips should be within ±60 ms; several scramble clips will have none, which is no
+  failure (`docs/DATA-MODEL.md` §7).

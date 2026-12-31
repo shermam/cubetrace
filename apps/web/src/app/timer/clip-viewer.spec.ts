@@ -1122,19 +1122,33 @@ describe('ClipViewer', () => {
     await update();
     expect(video(element).muted).toBe(false);
     expect(context.sources).toEqual([video(element)]);
-    expect(context.heardAfter(video(element))).toBeCloseTo(0.95, 9);
+    expect(context.heardAfter(video(element))).toBeNull();
 
+    // The bar dragged while it stands makes nothing.
+    await seek(element, 1);
+    await seek(element, 0);
+    expect(context.delays).toEqual([]);
     click(element, 'clip-play');
     await update();
+    expect(context.heardAfter(video(element))).toBeCloseTo(0.95, 9);
+    // Paused: nothing is on its way any more, nor taken in.
+    click(element, 'clip-play');
+    await update();
+    expect(context.heardAfter(video(element))).toBeNull();
     element.querySelector<HTMLButtonElement>('[data-speed="0.25"]')?.click();
     await update();
-    expect(context.heardAfter(video(element))).toBeCloseTo(3.8, 9);
-    // A pause silences what was on its way: another delay takes the old one's place.
-    const before = context.delays.length;
     click(element, 'clip-play');
     await update();
-    expect(context.delays.length).toBeGreaterThan(before);
     expect(context.heardAfter(video(element))).toBeCloseTo(3.8, 9);
+    // "none": what was on its way is not heard.
+    const select = element.querySelector<HTMLSelectElement>('[data-testid="clip-sound"]');
+    if (select === null) {
+      throw new Error('No sound select.');
+    }
+    select.value = '';
+    select.dispatchEvent(new Event('change'));
+    await update();
+    expect(context.heardAfter(video(element))).toBeNull();
     expect(context.sources).toHaveLength(1);
 
     fixture.destroy();
