@@ -1508,3 +1508,19 @@ the start, its battery full; the other, A, on its charger as before. Nothing to 
 - [ ] Back to 1080p120 on both, from the laptop, and a last solve.
 - [ ] Leave on both, the phones online for a minute: the coordinator reads the drops and the encoder's queue of each
   mode in the CSVs.
+
+## After T6.2 — the sound in step
+
+A new session on the MacBook, on the page of T6.2's merge, both of its cameras on, "Record audio" on, headphones or
+speakers with a cable (a Bluetooth pair adds its own delay, which the viewer makes up for only as far as Chrome says it).
+
+- [ ] Start with both cameras off, then turn both on within the same second (or reload the page with both left on: they
+  start together). Write which.
+- [ ] A sync check of the laptop's camera, then five solves.
+- [ ] Open three of them in the clip viewer, the sound on `laptop`. At 1×, the clicks fall on the turns, from the first
+  turn on. At 0.25× too: after Play, a jump or a change of speed the sound takes a moment to come.
+- [ ] Pause in the middle of a solve: the sound stops with the picture.
+- [ ] One solve of the day session of 2026-12-31, for comparison: its clicks still come before the turns, since its record
+  has no `audioLagMs`.
+- [ ] Nothing to write down of the lags: the coordinator reads `audioLagMs`, `audioLagZ` and `audioLagCostMs` in
+  `clip.saved`. The laptop's clips should be within ±60 ms.

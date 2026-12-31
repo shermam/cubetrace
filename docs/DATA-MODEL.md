@@ -52,7 +52,8 @@ line, the remote controls and their watchdog are the data channel's and the diag
 §1 and §11): since T5.5 a session's `cameras` may hold several of the host's own cameras that recorded
 at once, `laptop` and `laptop-2`, whose clips are all in each attempt's folder, with sound only in
 the clips of the camera the microphone records with, the first (§5, §6), which the schema always
-allowed.
+allowed. T6.2 (the sound in step) added, optional and kept absent when read in the same way, a clip's
+`audioLagMs` and `audioLagZ` in `attempt.json` (§7).
 
 The JSON Schemas (draft 2020-12) are in `packages/core/schema/`: `session.schema.json`,
 `attempt.schema.json` and `frames.schema.json` for version 2, `session.v1.schema.json` and
@@ -504,7 +505,8 @@ check; the clock sync's records of each minute keep them as they are.
      "syncResidualMs": 41.5, "truncatedStart": false,
      "captureLatencyMs": {"p50": 3.9, "p95": 10.5, "basis": "timestamp"},   // T5.3
      "encodeLatencyMs": {"p50": 18.3, "p95": 26.1},
-     "motionPeakMs": 62.4, "motionSpreadMs": 48.5, "motionLagMs": 56.4}
+     "motionPeakMs": 62.4, "motionSpreadMs": 48.5, "motionLagMs": 56.4,
+     "audioLagMs": 25, "audioLagZ": 5.6}  // T6.2
                                          // "local": false once the MP4 left the device (T3.3;
                                          // written until T4.2a only)
   ],
@@ -651,6 +653,21 @@ null, and their `motionPeakMs` and the session's `offsetMs` give the same number
 the phone sends the solve's with the clip (`docs/RTC.md` §9, `cut-done`); a phone's build before
 T5.3 sends neither, and they are null. The five fields are absent from the files written before
 T5.3.
+
+`audioLagMs` (T6.2) is where the clip's **sound** is, by the cube's own clicks: a move made at host time
+`m` (on the attempt's `clock` fit, as above) is heard `m + audioLagMs − firstFrameHostMs` ms into the
+clip; negative when the sound leads. The clip worker decodes the clip's sound once, after writing the
+clip, and takes its onsets: the rises, a millisecond apart, of its level between 2 and 10 kHz, the
+loudest 2% of them held to one height so that a knock on the table does not outweigh the clicks. Their
+mean at the segment's moves, over the lags from −1,500 to +500 ms and smoothed over 15 ms, peaks at the
+lag; `audioLagZ` is how far that peak stands above the mean over all the lags, in their standard
+deviations. Both are null without sound (so for every camera but the one the microphone records with,
+and for the phones, whose clips the host does not measure), with fewer than 10 moves within the sound,
+and when no lag stands out (`audioLagZ` under 4.5: moves put at random reach it about once in a hundred
+clips, so that a single clip's lag far from its session's is chance). It is a lag of the sound against
+the cube, `syncResidualMs` of the picture against the cube: the sound comes before the picture of the
+same turn by `syncResidualMs − audioLagMs`. Both fields are absent from the files written before T6.2,
+among them the clips of 2026-12-31 whose sound is 0.9 s early (`docs/DEVICES.md`, "Audio").
 
 A remote camera's clips (T4.2, `docs/RTC.md` §9) are entries like the others, named after its label,
 and cut by the phone over the same windows on its own clock, widened on each side by the margin of

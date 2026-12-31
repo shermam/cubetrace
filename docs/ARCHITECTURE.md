@@ -131,6 +131,17 @@ and a clip that fails is noted in `session.json`, as is a clip that begins late 
 while the sound is recorded (with why: the capture worker follows its audio, from the microphone's
 first `AudioData` to the encoder's chunks and their decoder config, and places audio whose
 timestamps count on another clock than the frames' by the arrival times).
+**The sound's place** takes two steps. The encoder stamps its chunks by counting samples from its first
+input, so that a gap in the microphone's audio would move everything after it early: `AudioTimeline`
+(`audio-timeline.ts`, T6.2) follows the samples through the encoder and gives each chunk the timestamp
+and the arrival of the input its first sample came from, correcting the encoder's count when it is more
+than 20 ms off (a gap, or the drift of the microphone's sample clock). Then the ring buffer puts the
+audio's clock on the frames' (`audioRebaseUs`): the median arrival offset (arrival less timestamp) of the
+newest 256 audio chunks less the frames', measured at every keyframe, applied when over 100 ms. The offsets
+alone cannot see a gap, since a chunk stamped early is matched to an input that arrived early. Once a clip
+is written, the clip worker decodes its sound and finds its lag behind the cube from the clicks of the
+segment's moves, which come with the clip's request (`audio-lag.ts`; `audioLagMs`, `docs/DATA-MODEL.md`
+§7); sound that cannot be decoded, or takes over 5 s, costs the clip nothing but the lag.
 The **sync check** runs once per session and camera (each device of a session has a label of its
 own, `laptop`, `laptop-2`…, which names its clips and its check, T2.14): the capture worker measures
 the motion inside the framing rectangle of each frame (the share of a 320- or 160-pixel luma plane,
@@ -411,7 +422,16 @@ fifth off the speed), and videos begin late too, in fits, so `W` follows the mea
 for the first 300 ms after Play and leads from then on. Measured so: one seek or none a tile, then
 within a few ms of `W` to the end. Paused, scrubbed, stepped or clicked to, every tile is put exactly
 at its wanted time; a step goes into the next or previous frame of the fastest tile, by its own frame
-times. One tile is heard, the first with sound by default. The keys (Space, `,`, `.`) are the
+times. One tile is heard, the first with sound by default, and its sound waits for its picture (T6.2,
+`clip-sound.ts`): the element plays both together, but the sound of a turn is in the clip before its
+picture, by the camera's lag (`syncResidualMs`) and by the sound's own lead where `audioLagMs` is
+negative. So the element goes through the Web Audio API, a source node into a delay of that much, divided
+by the speed (the delay is in seconds as heard) and less the speakers' own latency (`outputLatency`, which
+an element playing by itself makes up for). The delay holds the sound of where the clip was, so a pause, a
+jump or a change of speed puts a new one in its place, and the sound comes back after the delay: 0.95 s
+for the day session's lead at 1×, 3.8 s at 0.25×. An element that need not wait stays out of the graph,
+and none enters it before the audio context runs, since it would not play; until then it is silent. A lead
+over 2 s is said on the tile instead of played. The keys (Space, `,`, `.`) are the
 viewer's while no control has the focus: the dialog takes the focus as it opens and keeps it when a
 button is clicked; the Timer page's keys do nothing while the viewer is open.
 
