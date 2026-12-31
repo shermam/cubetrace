@@ -423,11 +423,17 @@ describe('RemoteCutsService', () => {
     }
     expect(
       await drive(
-        phone.deliver(solveCut, mp4(), undefined, { ...CLIP, motion: { atMs, changed } }),
+        // At 120 fps as the native app records, its motion at the 30 of its preview (N3).
+        phone.deliver(solveCut, mp4(), undefined, {
+          ...CLIP,
+          fpsNominal: 120,
+          motion: { atMs, changed },
+        }),
       ),
     ).toEqual(['frames from 0', 'mp4 from 0']);
     await pump(r.s, 20);
     const clip = record().video.find((c) => c.segment === 'solve');
+    expect(clip?.fpsNominal).toBe(120);
     expect(clip?.motionPeakMs).toBeGreaterThan(105);
     expect(clip?.motionPeakMs).toBeLessThan(130);
     expect(clip?.syncResidualMs).toBe(61.3);

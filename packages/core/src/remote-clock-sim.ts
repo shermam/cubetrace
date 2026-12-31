@@ -87,6 +87,22 @@ export function loadedLoopback(next: () => number): [number, number] {
   return [1 + exponential(next, 9), 1 + exponential(next, 9)];
 }
 
+/**
+ * The Moto g60's link in its first session as a native camera (2026-12-31, `docs/PLAN.md` N3): the
+ * least round trip 31 ms, a window's median 63 to 141 ms and its 95th percentile 190 to 270, 17 to 34%
+ * of its samples kept. Three trips in ten meet a short queue on each leg, the others are held tens of
+ * ms or more on one of them.
+ */
+export function nativeWifi(next: () => number): [number, number] {
+  const there = 15.5 + exponential(next, 3.5);
+  const back = 15.5 + exponential(next, 3.5);
+  if (next() < 0.3) {
+    return [there, back];
+  }
+  const held = 35 + exponential(next, 65);
+  return next() < 0.6 ? [there + held, back] : [there, back + held];
+}
+
 /** A round trip: `t1`, `t2`, `t3`, `t4`. */
 export type Sample = [number, number, number, number];
 

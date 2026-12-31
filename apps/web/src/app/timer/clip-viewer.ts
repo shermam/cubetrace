@@ -51,6 +51,7 @@ import {
   SETTLE_MS,
   type TimedClip,
   catchUpRate,
+  clipRate,
   clipTiming,
   clipsExtent,
   fastestClip,
@@ -877,8 +878,7 @@ export class ClipViewer {
         clip,
         cloud: clip.local === false,
         timing: file.timing ?? nominalTiming(clip),
-        picture:
-          file.timing === null ? size : `${size} · ${(1000 / file.timing.frameMs).toFixed(1)} fps`,
+        picture: file.timing === null ? size : `${size} · ${clipRate(file.timing).toFixed(1)} fps`,
         details: clipDetails(clip),
       };
     });

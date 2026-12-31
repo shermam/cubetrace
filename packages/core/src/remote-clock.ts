@@ -141,7 +141,7 @@ export const REMOTE_CLOCK_MIN_KEPT = 10;
 export const REMOTE_CLOCK_DRIFT_SPAN_MS = 60_000;
 
 /**
- * When the sync counts as converged ({@link RemoteClockFit.converged}): at least `samples` kept,
+ * When the sync comes to count as converged ({@link RemoteClockFit.converged}): at least `samples` kept,
  * spanning at least `spanMs`, whose offsets spread (90th minus 10th percentile of their residuals
  * from the estimate) by less than `spreadMs`, and every sample of the window within half its round
  * trip of the estimate, give or take `spreadMs` (a sample farther off than its own trip allows says
@@ -151,6 +151,16 @@ export const REMOTE_CLOCK_DRIFT_SPAN_MS = 60_000;
  * frame at 30 fps, and still refuses a busy network's 10 ms and more.
  */
 export const REMOTE_CLOCK_CONVERGED = { samples: 10, spanMs: 10_000, spreadMs: 5 } as const;
+
+/**
+ * What a sync that converged is held to from then on (N3): it is withdrawn when fewer than `samples`
+ * are kept, when their offsets spread by more than `spreadMs` (as {@link REMOTE_CLOCK_CONVERGED}
+ * measures it), or at a sample that says a clock moved. Wider than the entry, so that a link whose
+ * offset is steady and whose round trips are not does not flap: on the Moto g60's first session as a
+ * native camera (2026-12-31: the least trip 31 ms, the median 63 to 141) the offset held within 0.2
+ * ms while the fit converged and was withdrawn 14 times in 12 minutes.
+ */
+export const REMOTE_CLOCK_HOLD = { samples: 6, spreadMs: 10 } as const;
 
 /**
  * A remote clock's estimate frozen as it stood (T4.3): the line `offset(h) = offsetMs + drift·(h −
@@ -249,6 +259,8 @@ export class RemoteClockFit {
   /** The window's samples, oldest first. */
   readonly #samples: Measured[] = [];
   #estimate: Estimate | null = null;
+  /** The verdict at the last sample, which the next one's depends on ({@link REMOTE_CLOCK_HOLD}). */
+  #converged = false;
 
   /**
    * @param opts.window at most how many of the most recent samples the estimate looks at (default
@@ -299,6 +311,8 @@ export class RemoteClockFit {
     }
     this.#samples.splice(0, gone);
     this.#estimate = null;
+    // Judged at every sample, not when it is read: what it was at the one before counts.
+    this.#converged = converges(this.#current(), this.#converged);
   }
 
   /** How many samples the window holds. */
@@ -397,32 +411,15 @@ export class RemoteClockFit {
   }
 
   /**
-   * Whether the estimate is good enough to use ({@link REMOTE_CLOCK_CONVERGED}): enough samples
-   * kept over enough time, whose offsets agree with the estimate to within a few milliseconds, and
-   * no sample of the window farther from it than its own round trip allows. It is withdrawn when the
-   * window's samples no longer agree (the network got busy) and at the first sample that cannot be
-   * (a clock moved: the phone slept), and comes back once the window has turned over.
+   * Whether the estimate is good enough to use, as of the last sample: it becomes so with enough
+   * samples kept over enough time, whose offsets agree with the estimate to within a few milliseconds
+   * ({@link REMOTE_CLOCK_CONVERGED}), and no sample of the window farther from it than its own round
+   * trip allows. From then on it is held to less ({@link REMOTE_CLOCK_HOLD}, N3): it is withdrawn when
+   * few samples are left or they no longer agree (the network got busy), and at the first sample that
+   * cannot be (a clock moved: the phone slept); it comes back once the entry's terms are met again.
    */
   get converged(): boolean {
-    const e = this.#current();
-    if (e === null || e.kept.length < REMOTE_CLOCK_CONVERGED.samples) {
-      return false;
-    }
-    const span = e.kept[e.kept.length - 1].hostMs - e.kept[0].hostMs;
-    if (span < REMOTE_CLOCK_CONVERGED.spanMs) {
-      return false;
-    }
-    const signed = [...e.residuals].sort((p, q) => p - q);
-    if (percentile(signed, 0.9) - percentile(signed, 0.1) >= REMOTE_CLOCK_CONVERGED.spreadMs) {
-      return false;
-    }
-    // A sample's offset is off the truth by half the difference of its two legs, so by at most half
-    // its round trip, whatever the network did: one farther from the estimate than that, and than
-    // the estimate's own error, says that one of the clocks moved since the others.
-    return e.samples.every(
-      (s) =>
-        Math.abs(s.offsetMs - fitted(e, s.hostMs)) <= s.rttMs / 2 + REMOTE_CLOCK_CONVERGED.spreadMs,
-    );
+    return this.#converged;
   }
 
   /**
@@ -515,6 +512,30 @@ function estimate(samples: readonly Measured[]): Estimate {
   };
   e.residuals = kept.map((s) => s.offsetMs - fitted(e, s.hostMs));
   return e;
+}
+
+/** Whether the sync counts as converged on estimate `e`, `held` when it did at the sample before. */
+function converges(e: Estimate | null, held: boolean): boolean {
+  if (e === null) {
+    return false;
+  }
+  const signed = [...e.residuals].sort((p, q) => p - q);
+  const spread = percentile(signed, 0.9) - percentile(signed, 0.1);
+  const agrees = held
+    ? e.kept.length >= REMOTE_CLOCK_HOLD.samples && spread <= REMOTE_CLOCK_HOLD.spreadMs
+    : e.kept.length >= REMOTE_CLOCK_CONVERGED.samples &&
+      e.kept[e.kept.length - 1].hostMs - e.kept[0].hostMs >= REMOTE_CLOCK_CONVERGED.spanMs &&
+      spread < REMOTE_CLOCK_CONVERGED.spreadMs;
+  // A sample's offset is off the truth by half the difference of its two legs, so by at most half
+  // its round trip, whatever the network did: one farther from the estimate than that, and than
+  // the estimate's own error, says that one of the clocks moved since the others.
+  return (
+    agrees &&
+    e.samples.every(
+      (s) =>
+        Math.abs(s.offsetMs - fitted(e, s.hostMs)) <= s.rttMs / 2 + REMOTE_CLOCK_CONVERGED.spreadMs,
+    )
+  );
 }
 
 /** The estimate's offset at a host time. */

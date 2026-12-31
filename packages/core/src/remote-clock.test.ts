@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   REMOTE_CLOCK_CONVERGED,
   REMOTE_CLOCK_DRIFT_SPAN_MS,
+  REMOTE_CLOCK_HOLD,
   REMOTE_CLOCK_MIN_KEPT,
   REMOTE_CLOCK_RTT_ALLOWANCE_MS,
   REMOTE_CLOCK_RTT_FACTOR,
@@ -11,22 +12,37 @@ import {
   RemoteClockFit,
   RemoteClockLine,
 } from './index';
-import { H0, homeWifi, loadedLoopback, pinged, simulation, type Sample } from './remote-clock-sim';
+import {
+  H0,
+  homeWifi,
+  loadedLoopback,
+  nativeWifi,
+  pinged,
+  simulation,
+  type Sample,
+} from './remote-clock-sim';
 
 /**
  * The rule of T4.0 to T4.2, for comparison: of the last 60 samples, those within 1.5 times the
  * least round trip or 3 ms over it, their median (or the line, past a minute), converged with ten of
  * them over ten seconds whose residuals spread by less than 3 ms. Gives how many it kept, and whether
- * it had converged.
+ * it had converged. With `minKept` and `spreadMs`, T4.2b's: at least so many, of least round trip, and
+ * another spread; the entry's terms without what N3 holds a convergence to.
  */
-function bandRule(samples: readonly Sample[]): { kept: number; converged: boolean } {
-  const window = samples.slice(-60).map(([t1, t2, t3, t4]) => ({
+function bandRule(
+  samples: readonly Sample[],
+  { minKept = 0, spreadMs = 3 } = {},
+): { kept: number; converged: boolean } {
+  const window = samples.map(([t1, t2, t3, t4]) => ({
     hostMs: (t1 + t4) / 2,
     offsetMs: (t2 - t1 + (t3 - t4)) / 2,
     rttMs: t4 - t1 - (t3 - t2),
   }));
   const least = Math.min(...window.map((s) => s.rttMs));
-  const kept = window.filter((s) => s.rttMs <= Math.max(1.5 * least, least + 3));
+  const trips = window.map((s) => s.rttMs).sort((p, q) => p - q);
+  const floor = Math.min(minKept, Math.max(1, Math.floor(window.length / 2)));
+  const limit = Math.max(1.5 * least, least + 3, floor === 0 ? 0 : trips[floor - 1]);
+  const kept = window.filter((s) => s.rttMs <= limit);
   const span = kept[kept.length - 1].hostMs - kept[0].hostMs;
   const t0 = kept.reduce((sum, s) => sum + s.hostMs, 0) / kept.length;
   const mean = kept.reduce((sum, s) => sum + s.offsetMs, 0) / kept.length;
@@ -43,7 +59,7 @@ function bandRule(samples: readonly Sample[]): { kept: number; converged: boolea
   const at = (p: number): number => residuals[Math.max(0, Math.ceil(p * residuals.length) - 1)];
   return {
     kept: kept.length,
-    converged: kept.length >= 10 && span >= 10_000 && at(0.9) - at(0.1) < 3,
+    converged: kept.length >= 10 && span >= 10_000 && at(0.9) - at(0.1) < spreadMs,
   };
 }
 
@@ -93,7 +109,7 @@ function pairing(make: () => ReturnType<typeof simulation>, seconds: number) {
   for (let t = H0; t < H0 + seconds * 1000; t += 2000) {
     const sample = steady.ping(t);
     history.push(sample);
-    const band = bandRule(history);
+    const band = bandRule(history.slice(-60));
     if (band.converged) {
       old.first ??= (sample[3] - H0) / 1000;
     } else if (oldWas) {
@@ -543,6 +559,132 @@ describe('RemoteClockFit', () => {
     expect(fit.rttMs).toBeGreaterThan(60);
     expect(fit.converged).toBe(false);
     expect(fit.params.residualP95Ms).toBeGreaterThan(3);
+  });
+
+  it('holds a convergence on a link of steady offset and jittery round trips, the first native session (N3)', () => {
+    const total = { withdrawn: 0, entry: 0 };
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      // The g60's offset is about minus its uptime less the epoch; 12 min 23 s paired.
+      const sim = simulation({ offsetMs: -1.8e12, driftPpm: 2, legs: nativeWifi, seed });
+      const fit = new RemoteClockFit();
+      const history: Sample[] = [];
+      const kept: number[] = [];
+      let first: number | null = null;
+      let withdrawn = 0;
+      let was = false;
+      const entry = { withdrawn: 0, was: false };
+      let worstMs = 0;
+      pinged(fit, sim, 743, (sample) => {
+        history.push(sample);
+        const at = (sample[3] - H0) / 1000;
+        const window = history.filter(([, , , t4]) => t4 > sample[3] - REMOTE_CLOCK_WINDOW_MS);
+        // The same trips judged at each sample by the entry's terms alone, as T4.2b did.
+        const memoryless = bandRule(window, { minKept: REMOTE_CLOCK_MIN_KEPT, spreadMs: 5 });
+        entry.withdrawn += entry.was && !memoryless.converged ? 1 : 0;
+        entry.was = memoryless.converged;
+        withdrawn += was && !fit.converged ? 1 : 0;
+        was = fit.converged;
+        if (was) {
+          first ??= at;
+          worstMs = Math.max(
+            worstMs,
+            Math.abs(fit.offsetMs - sim.offsetAt((sample[0] + sample[3]) / 2)),
+          );
+        }
+        if (at > 120) {
+          kept.push(fit.window.kept);
+        }
+      });
+      const { rttP50Ms, rttP95Ms } = fit.window;
+      console.log(
+        `Remote clock on the native session's Wi-Fi, seed ${String(seed)}: round trips least ${fit.rttMs.toFixed(1)} ms, median ${rttP50Ms.toFixed(0)} ms, p95 ${rttP95Ms.toFixed(0)} ms; kept ${String(Math.min(...kept))} to ${String(Math.max(...kept))}; converged ${seconds(first)}, withdrawn ${String(withdrawn)} times (${String(entry.withdrawn)} by the entry's terms alone), the offset within ${worstMs.toFixed(2)} ms.`,
+      );
+      total.withdrawn += withdrawn;
+      total.entry += entry.withdrawn;
+      expect(first).not.toBeNull();
+      expect(worstMs).toBeLessThan(5);
+      // These three flap as the session did (14 times) by the entry's terms alone, on its link, and
+      // converge once.
+      if ([3, 6, 7].includes(seed)) {
+        expect(fit.rttMs).toBeGreaterThan(30);
+        expect(fit.rttMs).toBeLessThan(34);
+        expect(rttP50Ms).toBeGreaterThan(63);
+        expect(rttP50Ms).toBeLessThan(141);
+        expect(rttP95Ms).toBeGreaterThan(190);
+        expect(rttP95Ms).toBeLessThan(270);
+        expect(entry.withdrawn).toBeGreaterThan(10);
+        expect(withdrawn).toBe(0);
+        expect(fit.converged).toBe(true);
+      }
+    }
+    // The others: withdrawn twice in all, when a dry spell of quick trips had the ten of least round
+    // trip take in delayed ones, whose offsets do disagree.
+    expect(total.withdrawn).toBeLessThanOrEqual(2);
+    expect(total.entry).toBeGreaterThan(70);
+  });
+
+  it('holds a convergence while the kept samples come and go around ten (N3)', () => {
+    // A window of 18, whose floor is nine: 9 to 12 trips of 31 ms in it, the others of 95.
+    const fit = new RemoteClockFit({ window: 18 });
+    let t = H0;
+    const quiet = [9, 12, 9, 12, 9, 12];
+    // All quiet at first: converged.
+    for (let k = 0; k < 18; k++, t += 2000) {
+      fit.addSample(...trip(t, -240, 31));
+    }
+    expect(fit.converged).toBe(true);
+    const kept = new Set<number>();
+    for (const count of quiet) {
+      for (let k = 0; k < 18; k++, t += 2000) {
+        fit.addSample(...trip(t, -240, k < count ? 31 : 95));
+        kept.add(fit.window.kept);
+        expect(fit.converged).toBe(true);
+      }
+    }
+    expect(Math.min(...kept)).toBeLessThan(REMOTE_CLOCK_CONVERGED.samples);
+    expect(fit.offsetMs).toBe(-240);
+  });
+
+  it('withdraws a convergence held when fewer than 6 samples are kept, or they spread by over 10 ms (N3)', () => {
+    expect(REMOTE_CLOCK_HOLD).toEqual({ samples: 6, spreadMs: 10 });
+    const converged = (): { fit: RemoteClockFit; t: number } => {
+      const fit = new RemoteClockFit();
+      let t = H0;
+      for (let k = 0; k < 20; k++, t += 2000) {
+        fit.addSample(...trip(t, 50, 31));
+      }
+      expect(fit.converged).toBe(true);
+      return { fit, t };
+    };
+
+    // The phone back after a gap: of the window, the last few samples before it, then a slow trip.
+    for (const [left, holds] of [
+      [6, true],
+      [5, false],
+    ] as const) {
+      const { fit, t } = converged();
+      const t4 = t - 2000 * (left + 1) + 1000 + REMOTE_CLOCK_WINDOW_MS;
+      fit.addSample(...trip(t4 - 60, 50, 60));
+      expect(fit.window).toMatchObject({ samples: left + 1, kept: left });
+      expect(fit.converged).toBe(holds);
+    }
+
+    // The offsets read ±`by` off in turn, as legs of different lengths give: a spread of twice that,
+    // held at 9 ms and withdrawn at 11, either of which would not have let it converge.
+    for (const [by, holds] of [
+      [4.5, true],
+      [5.5, false],
+    ] as const) {
+      const { fit, t } = converged();
+      const fresh = new RemoteClockFit();
+      for (let k = 0; k < 70; k++) {
+        const sample = trip(t + 2000 * k, 50, 31, k % 2 === 0 ? 2 * by : -2 * by);
+        fit.addSample(...sample);
+        fresh.addSample(...sample);
+      }
+      expect(fit.converged).toBe(holds);
+      expect(fresh.converged).toBe(false);
+    }
   });
 
   it('returns its parameters as a copy', () => {

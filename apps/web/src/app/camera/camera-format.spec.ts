@@ -35,6 +35,8 @@ describe('camera text', () => {
     expect(zoomText(2)).toBe('2.0×');
     expect(fpsText(29.97)).toBe('30.0 fps');
     expect(trackText({ width: 1920, height: 1080, frameRate: 60 })).toBe('1920×1080 at 60 fps');
+    expect(fpsText(120.08)).toBe('120.1 fps');
+    expect(trackText({ width: 1920, height: 1080, frameRate: 120 })).toBe('1920×1080 at 120 fps');
     expect(trackText({ width: 1080, height: 1920 })).toBe('1080×1920');
     expect(trackText({ frameRate: 30 })).toBeNull();
     expect(trackText(null)).toBeNull();

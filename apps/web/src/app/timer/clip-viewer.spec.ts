@@ -1045,6 +1045,31 @@ describe('ClipViewer', () => {
     expect(video(element, 'laptop-2').currentTime).toBeCloseTo(0.021, 6);
   });
 
+  it('says a 120 fps phone’s rate on its tile, and steps by its frames (N3)', async () => {
+    const native: AttemptRecord = {
+      ...RIG,
+      video: RIG.video.map((c) =>
+        c.camera === 'phone-rear' && c.segment === 'solve'
+          ? { ...c, codec: 'hvc1.1.6.L123.b0', fpsNominal: 120, syncResidualMs: -40 }
+          : c,
+      ),
+    };
+    const element = await render([], native, {
+      cameras: RIG_CAMERAS,
+      dt: { 'laptop-2.solve.frames.json': 20, 'phone-rear.solve.frames.json': 8.3 },
+    });
+    expect(captions(element)[2]).toBe('phone-rear · moto g60 · 1920×1080 · 120.5 fps');
+    // The world at 0, 360 ms into the phone's clip: the next steps are 8.3 ms apart.
+    const at = (): number => video(element, 'phone-rear').currentTime * 1000;
+    await seek(element, 1.18);
+    click(element, 'clip-step-forward');
+    const first = at();
+    click(element, 'clip-step-forward');
+    expect(at() - first).toBeCloseTo(8.3, 6);
+    click(element, 'clip-step-back');
+    expect(at()).toBeCloseTo(first, 6);
+  });
+
   it('plays the sound of one tile, the host’s by default, of the clips that have one', async () => {
     const withPhone: AttemptRecord = {
       ...RIG,
