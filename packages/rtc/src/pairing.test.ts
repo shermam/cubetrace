@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { inputs } from '../fixtures/pairing.json';
 import {
   CAMERA_PATH,
   PAIRING_TTL_MS,
@@ -98,5 +99,15 @@ describe('the pairing token', () => {
     expect(checkPairing(pairing, await hashToken('ABCDEFGI'), now)).toBe('wrong-token');
     expect(checkPairing(null, HASH_ABCDEFGH, now)).toBe('no-pairing');
     expect(checkPairing(undefined, HASH_ABCDEFGH, now)).toBe('no-pairing');
+  });
+
+  it('agrees with the fixtures shared with the native camera', async () => {
+    for (const { text, token, input, hash } of inputs) {
+      expect(normalizeToken(text), text).toBe(token);
+      expect(parsePairingInput(text), text).toEqual(input);
+      if (input !== null) {
+        expect(await hashToken(input.token)).toBe(hash);
+      }
+    }
   });
 });

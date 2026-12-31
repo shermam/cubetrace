@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { Crc32, crc32 } from './index';
+import { chunks, crc32 as vectors } from '../fixtures/transfer.json';
+import { Crc32, crc32, decode } from './index';
+import { unhex } from './protocol-examples';
 
 const text = (s: string): Uint8Array => new TextEncoder().encode(s);
 
@@ -45,5 +47,14 @@ describe('crc32', () => {
     stream.reset();
     expect(stream.value).toBe(0);
     expect(stream.update(text('a')).value).toBe(0xe8b7be43);
+  });
+
+  it('agrees with the fixtures shared with the native camera, checksums and chunk headers', () => {
+    for (const vector of vectors) {
+      expect(crc32(unhex(vector.hex.repeat(vector.repeat ?? 1)))).toBe(vector.crc32);
+    }
+    for (const { id, offset, bytes, frame } of chunks) {
+      expect(decode(unhex(frame))).toEqual({ type: 'file-chunk', id, offset, bytes: unhex(bytes) });
+    }
   });
 });

@@ -1,0 +1,18 @@
+{
+"ttlMs": 600000,
+"inputs": [
+  {"text":"7r2k-q9wx","token":"7R2KQ9WX","input":{"sessionId":null,"token":"7R2KQ9WX"},"hash":"5a20c44d0d5756034274e9797024aa1a612db7bf1f73dbbdb12122f8ae828546"},
+  {"text":" 7R2K Q9WX ","token":"7R2KQ9WX","input":{"sessionId":null,"token":"7R2KQ9WX"},"hash":"5a20c44d0d5756034274e9797024aa1a612db7bf1f73dbbdb12122f8ae828546"},
+  {"text":"ilo0-ILO1","token":"11001101","input":{"sessionId":null,"token":"11001101"},"hash":"3710b9adddae141c5bd4227077dce199cd382eeb4617e8e4ef72a30391c609f3"},
+  {"text":"https://shermam.github.io/cubetrace/camera?session=3f1c9a2e-5b7d-4c1e-9f3a-2b8d6e4c1a7f&token=7R2KQ9WX","token":null,"input":{"sessionId":"3f1c9a2e-5b7d-4c1e-9f3a-2b8d6e4c1a7f","token":"7R2KQ9WX"},"hash":"5a20c44d0d5756034274e9797024aa1a612db7bf1f73dbbdb12122f8ae828546"},
+  {"text":"http://localhost:4200/camera?token=a1b2-c3d4&session=3f1c9a2e-5b7d-4c1e-9f3a-2b8d6e4c1a7f","token":null,"input":{"sessionId":"3f1c9a2e-5b7d-4c1e-9f3a-2b8d6e4c1a7f","token":"A1B2C3D4"},"hash":"76b9579a121716fddcc6a8dc42eef1fb9a76243772d484745086b2442dbbdde4"},
+  {"text":"","token":null,"input":null,"hash":null},
+  {"text":"hello","token":null,"input":null,"hash":null},
+  {"text":"UUUUUUUU","token":null,"input":null,"hash":null},
+  {"text":"7R2KQ9W!","token":null,"input":null,"hash":null},
+  {"text":"7R2KQ9WXA","token":null,"input":null,"hash":null},
+  {"text":"http://localhost:4200/camera?session=3f1c9a2e-5b7d-4c1e-9f3a-2b8d6e4c1a7f","token":null,"input":null,"hash":null},
+  {"text":"http://localhost:4200/camera?token=7R2KQ9WX","token":null,"input":null,"hash":null},
+  {"text":"http://localhost:4200/camera?session=3f1c9a2e-5b7d-4c1e-9f3a-2b8d6e4c1a7f&token=bad","token":null,"input":null,"hash":null}
+]
+}
