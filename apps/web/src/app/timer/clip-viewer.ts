@@ -60,6 +60,7 @@ import {
   placeAt,
   stepFrom,
 } from './clip-sync';
+import { ClipSound, soundDelayMs, tooEarlyWords } from './clip-sound';
 import { ClipViewing } from './clip-viewing';
 import { TWISTY_LOADER } from './twisty-loader';
 
@@ -148,6 +149,8 @@ interface ClipTile extends TimedClip, Omit<ClipFile, 'timing'> {
   readonly picture: string;
   /** The file, its frames, its size and its codecs. */
   readonly details: string;
+  /** Its sound is too early to be played with its picture (T6.2): "sound 2.3 s early"; or null. */
+  readonly early: string | null;
 }
 
 function clipDetails(clip: VideoClip): string {
@@ -301,7 +304,7 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
                     [attr.data-file]="tile.clip.file"
                     [attr.data-state]="tile.loaded ? 'loaded' : 'loading'"
                     [src]="tile.url"
-                    [muted]="tile.clip.camera !== sound()"
+                    [muted]="mutedNow(tile)"
                     preload="auto"
                     playsinline
                     title="Double-click for the whole screen"
@@ -317,6 +320,14 @@ export const CUBE_ASPECT_DEFAULT = 3.556;
                   · {{ tile.picture }}
                   @if (tile.clip.truncatedStart) {
                     <span class="late" data-testid="clip-tile-late">· late</span>
+                  }
+                  @if (tile.early; as words) {
+                    <span
+                      class="late"
+                      data-testid="clip-tile-sound"
+                      title="Too early to be heard with the picture: it is not played"
+                      >· {{ words }}</span
+                    >
                   }
                 </figcaption>
               </figure>
@@ -880,6 +891,7 @@ export class ClipViewer {
         timing: file.timing ?? nominalTiming(clip),
         picture: file.timing === null ? size : `${size} · ${clipRate(file.timing).toFixed(1)} fps`,
         details: clipDetails(clip),
+        early: clip.audio === null ? null : tooEarlyWords(clip),
       };
     });
   });
@@ -924,6 +936,13 @@ export class ClipViewer {
         ? choice
         : null;
   });
+  /** The sound's way to the speakers, which holds it back until its picture (T6.2). */
+  private readonly speakers = new ClipSound(this.globals);
+  /** The tile heard; null with none, or one whose sound is too early to be played. */
+  private readonly heard = computed(
+    () =>
+      this.tiles().find((tile) => tile.clip.camera === this.sound() && tile.early === null) ?? null,
+  );
   protected readonly moves = computed(() =>
     clipMoves(this.attempt(), this.segment(), this.fromMs()),
   );
@@ -1144,6 +1163,27 @@ export class ClipViewer {
         );
       });
     });
+    // The sound of the tile chosen, held back until its picture (T6.2), at the speed it plays at.
+    effect(() => {
+      const videos = this.videos().map(({ nativeElement }) => nativeElement);
+      const heard = this.heard();
+      const ready = this.ready();
+      const speed = this.speed();
+      this.speakers.ready();
+      untracked(() => {
+        this.speakers.keep(videos);
+        const video = videos.find((element) => element.dataset['file'] === heard?.clip.file);
+        if (!ready || heard === null || video === undefined) {
+          this.speakers.hear(null);
+          return;
+        }
+        const delayMs = soundDelayMs(heard.clip);
+        if (delayMs > 0) {
+          this.speakers.start();
+        }
+        this.speakers.hear(video, delayMs, speed);
+      });
+    });
     // The move shown stays in sight in the list.
     effect(() => {
       const current = this.current();
@@ -1162,8 +1202,21 @@ export class ClipViewer {
       this.halt();
       this.cube?.dispose();
       this.cube = null;
+      this.speakers.close();
       this.revokeUrls();
     });
+  }
+
+  /**
+   * Whether a tile is silent: all but the one heard, and that one too until the audio may run when its
+   * sound must wait for its picture (T6.2): it would play ahead of it.
+   */
+  protected mutedNow(tile: ClipTile): boolean {
+    const heard = this.heard();
+    return (
+      tile.clip.camera !== heard?.clip.camera ||
+      (soundDelayMs(heard.clip) > 0 && !this.speakers.missing && !this.speakers.ready())
+    );
   }
 
   protected hasClips(segment: VideoSegment): boolean {
@@ -1265,6 +1318,11 @@ export class ClipViewer {
     if (this.time() >= this.duration()) {
       this.goTo(0, true);
     }
+    const heard = this.heard();
+    if (heard !== null && soundDelayMs(heard.clip) > 0) {
+      this.speakers.start();
+    }
+    this.speakers.play();
     this.playing.set(true);
     this.startBy = this.now() + START_MS;
     this.placeTiles();
@@ -1294,6 +1352,7 @@ export class ClipViewer {
   /** Stops the master clock. */
   private halt(): void {
     this.playing.set(false);
+    this.speakers.stop();
     this.startBy = null;
     this.settling.clear();
     if (this.frameHandle !== null) {
@@ -1343,6 +1402,9 @@ export class ClipViewer {
     if (this.ready()) {
       this.goTo(seconds, true);
       this.setAnchor();
+      if (this.playing()) {
+        this.speakers.jump();
+      }
     }
   }
 

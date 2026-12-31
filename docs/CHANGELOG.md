@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Changed
+
+- The clip viewer holds the sound back until its picture (T6.2): by the camera's lag less the sound's
+  own, where a clip's `audioLagMs` says it. After a pause, a jump or a change of speed the sound comes back after
+  that delay. A sound more than 2 s early is not played, and its tile says so.
+
 ### Added
 
 - The native camera's capture mode can be changed while it is paired (N4; `docs/RTC.md` §11, `android/README.md`):
@@ -15,12 +21,17 @@ versions follow [Semantic Versioning](https://semver.org/).
   judgement from there too.
 - The solve clips of a native camera get their lag from their own motion (`motionLagMs`) although the sync check
   found no motion peak to anchor it with, as most checks do not (N4; `docs/DATA-MODEL.md` §7).
+- Each clip with sound says where its sound is, by the cube's own clicks (T6.2): `audioLagMs` and `audioLagZ`
+  (`docs/DATA-MODEL.md` §7), in `clip.saved` too.
 
 ### Fixed
 
 - A native camera of the rig lost frames, up to 108 at once, when the phone's storage stopped for a second: the
   encoder's callback waited for a lock held during the writes. The ring of frames now touches its files under no lock
   (N4; `android/README.md`, "The frames lost while paired").
+- The laptop's sound could be early by up to a second or more for a whole recording, when the browser was slow to
+  start the audio encoder, as with both of its cameras starting at once (T6.2; `docs/DEVICES.md`, "Audio"). The clips
+  recorded before keep the sound they have.
 
 ## 0.6.0 — 2026-12-31
 

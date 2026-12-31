@@ -156,6 +156,36 @@ What the clips' sound showed in round 2, and what each device's microphone says 
   audio chunk overlapped a clip's frames and the muxer wrote clips without sound; since T2.9 the
   buffer, the cut and the muxer place such audio by its arrival times. Chrome's fake microphone on
   Linux counts on the frames' clock ("VideoFrame.timestamp", below), which is why CI never saw it.
+- **The laptop's sound, 0.9 s early for a whole session** (2026-12-31, T6.2). Where the sound of three
+  laptop clips is, by the cube's clicks (`audioLagMs`, `docs/DATA-MODEL.md` §7), measured by the
+  coordinator's script and by the app's code on the same files:
+
+  | Session | Clip | Script | App (`audioLagZ`) |
+  |---|---|---|---|
+  | by day, 0.6.0, both host cameras started in the same second | attempt 10, solve | −896 ms | −896 ms (7.4) |
+  | the same | attempt 30, scramble | −911 ms | −895 ms (5.6) |
+  | the night before, the cameras started 20 s apart | attempt 8, solve | +26 ms | +25 ms (5.9) |
+
+  Chrome's audio encoders stamp their chunks by counting samples from the first input, whatever the
+  timestamps of the inputs after it (seen in Chromium 158 with Opus: ten inputs after a gap of 0.9 s are
+  stamped as if they followed the ten before it). Sound lost on its way to the encoder therefore moves all
+  the sound after it early by as much, for the rest of the recording, while the arrival offsets, matched
+  to those stamps, stay steady to 0.1 ms. The capture worker reads the first input, then waits for the
+  browser to say which audio it encodes; the microphone's stream keeps half a second meanwhile. Delaying
+  that answer by 1.6 s in Chromium gives clips like the day's: the sound ends 0.7 s before the picture. That the
+  answer was that slow on the MacBook, with two cameras starting at once, is inferred: nothing recorded it.
+  Since T6.2 the chunks are placed by the inputs their samples came from. Chrome's `AudioDecoder` counts
+  samples in the same way (Chromium 158: 900 ms added to the timestamps from one chunk on do not show in the
+  times of what it decodes), so a gap within a clip is not measured (`audioGapMs`, `docs/DIAGNOSTICS.md`).
+- The method's margin, over its lags of −2.5 to +0.5 s: the three clips' moves with the intervals between
+  them shuffled, 2,000 times each, give an `audioLagZ` of 4.5 to 5.1 at the 99th percentile, against 5.6 to
+  7.4 for the true ones; the lag is kept from 5 up. It misses more than it invents. Simulated (70% of the
+  moves clicking, ±15 ms of jitter, white noise, clicks 5 and 25 times the noise, 36 runs of 60 clips): no
+  lag in 37 to 49 of 60 clips with 10 moves, 26 to 40 with 20, 19 to 27 with 30, 2 to 6 with 60; a false one
+  in 9 of 2,160 clips whose clicks were not the moves'. Louder clicks do no better, since the loudest onsets
+  are held to a ceiling. So expect many scramble clips without a lag. Its cost,
+  in Chromium 158 on the four virtual CPUs of the coordination container, with the clips' sound as Opus: 120
+  to 270 ms for a clip of 13 to 20 s, about 10 ms per second of sound.
 
 What each device's microphone reports at the default, Raw: the export's `cameras[].microphone`
 (Camera settings' Recording part says "mic raw" after the codecs, or "mic: the browser kept

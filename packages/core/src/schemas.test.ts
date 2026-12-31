@@ -115,6 +115,8 @@ const OPTIONAL: Readonly<Record<string, Readonly<Record<string, readonly string[
       'motionPeakMs',
       'motionSpreadMs',
       'motionLagMs',
+      'audioLagMs',
+      'audioLagZ',
       'local',
     ],
   },

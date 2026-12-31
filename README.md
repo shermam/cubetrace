@@ -197,7 +197,7 @@ follow one clock, the attempt's own time: each camera's picture is placed by its
 its lag from the sync check, so that a turn of the cube falls at the same moment in all of them.
 Under the grid: play and pause (Space), a bar to go anywhere, a step of a frame back and forward (`,`
 and `.`), the speed (0.25×, 0.5×, 1×) and whose sound is heard (the laptop's at first; one tile at a
-time, or none); a double click on a tile shows it on the whole screen. Next to it, the attempt's moves
+time, or none; it is held back until its picture, so after Play or a jump it comes a moment later); a double click on a tile shows it on the whole screen. Next to it, the attempt's moves
 by time, the one on screen highlighted (a click on a move goes to it), and under it a 3D cube follows
 the same clock (T3.8): it turns with the moves as the pictures show them and, when the attempt has a
 `gyro.json`, tilts and turns as the real cube did, upright at the start ("Re-zero" makes the current moment upright; "Raw" shows the gyroscope's own frame, whose

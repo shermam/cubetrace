@@ -36,6 +36,9 @@ export const CLIP_AS_ASKED: ClipReport = {
   audioRebasedMs: 0,
   audioConfigMade: false,
   frameIntervalMs: 33.3,
+  audioLagCostMs: null,
+  audioLagTimedOut: false,
+  audioGapMs: 0,
 };
 
 /** The counters of a pipeline that has buffered `seconds`. */
@@ -87,6 +90,8 @@ export function clipFor(params: SaveClipParams): VideoClip {
     motionPeakMs: null,
     motionSpreadMs: null,
     motionLagMs: null,
+    audioLagMs: null,
+    audioLagZ: null,
   };
 }
 

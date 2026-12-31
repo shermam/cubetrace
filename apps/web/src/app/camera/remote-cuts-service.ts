@@ -770,6 +770,9 @@ export class RemoteCutsService {
       motionPeakMs: clip.segment === 'solve' ? (peak?.peakMs ?? null) : null,
       motionSpreadMs: clip.segment === 'solve' ? (peak?.spreadMs ?? null) : null,
       motionLagMs: null,
+      // T6.2: only the host's own clips have their sound measured.
+      audioLagMs: null,
+      audioLagZ: null,
     };
     let attached: ClipAttachment;
     try {

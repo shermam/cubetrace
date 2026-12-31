@@ -1007,6 +1007,23 @@ export class SessionService {
   }
 
   /**
+   * The moves of the attempt `ref` so far and the cube clock's fit over them, whether it is under way
+   * (its scramble clip is saved during the solve) or saved in the current session (T6.2: the clicks
+   * that say where a clip's sound is); null when it is gone, or of another session.
+   */
+  attemptMoves(ref: AttemptRef): Pick<AttemptRecord, 'moves' | 'clock'> | null {
+    const current = this.current;
+    if (
+      current?.session === ref.session &&
+      current.index === ref.index &&
+      current.machine.events.scrambleShown === ref.scrambleShown
+    ) {
+      return { moves: current.machine.moves, clock: current.machine.clock };
+    }
+    return this.attemptRecord(ref);
+  }
+
+  /**
    * Whether the attempt `ref` is still there: under way, or saved in the current session. An
    * attempt of another session counts as there (its record is in the store) unless that session was
    * deleted.

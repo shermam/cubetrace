@@ -274,6 +274,24 @@ describe('parseAttempt and parseSession', () => {
     );
   });
 
+  it("keep the lag of a clip's sound as written, and leave it out of the records written before T6.2", () => {
+    const attempt = attemptWithVideo();
+    const now = parseAttempt(structuredClone(attempt));
+    expect(now.video[0]).toMatchObject({ audioLagMs: -895, audioLagZ: 5.1 });
+    expect(Object.keys(now.video[1]).slice(-2)).toEqual(['audioLagMs', 'audioLagZ']);
+    expect(now.video[1].audioLagMs).toBeNull();
+    const older = changed(
+      changed(attempt, ['video', 0, 'audioLagMs'], undefined),
+      ['video', 0, 'audioLagZ'],
+      undefined,
+    );
+    expect(VALIDATE.attempt[2](older)).toBe(true);
+    expect(parseAttempt(older).video[0]).not.toHaveProperty('audioLagMs');
+    expect(() => parseAttempt(changed(attempt, ['video', 0, 'audioLagMs'], 'early'))).toThrow(
+      'video[0].audioLagMs',
+    );
+  });
+
   it("keep a clip's latencies and motion lag and a check's motion peak as written, and leave them out of the records written before T5.3", () => {
     const attempt = attemptWithVideo();
     const t53 = [
@@ -287,7 +305,7 @@ describe('parseAttempt and parseSession', () => {
     expect(now.video[1].captureLatencyMs).toEqual({ p50: 3.9, p95: 10.5, basis: 'capture-time' });
     expect(now.video[0].motionLagMs).toBeNull();
     // After truncatedStart, in the order of the schema, as the next save writes them.
-    expect(Object.keys(now.video[1]).slice(-6)).toEqual(['truncatedStart', ...t53]);
+    expect(Object.keys(now.video[1]).slice(-8, -2)).toEqual(['truncatedStart', ...t53]);
     let older: unknown = attempt;
     for (const index of [0, 1]) {
       for (const key of t53) {

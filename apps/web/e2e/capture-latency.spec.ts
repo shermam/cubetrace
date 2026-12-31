@@ -276,4 +276,16 @@ test("the capture latency of every clip, and each solve's lag from its own moves
     Math.abs((grown.motionLagMs ?? 0) - (back.motionLagMs ?? 0) - STEP_MS),
     `${String(grown.motionLagMs)} − ${String(back.motionLagMs)}`,
   ).toBeLessThan(TOLERANCE_MS);
+
+  // With a lag to wait for, the clip's sound goes through the viewer's delay (T6.2), in the browser's
+  // own audio graph: it is heard, and the picture plays on at its pace.
+  await solveRows(page).first().getByTestId('clip-badge').click();
+  const viewer = page.getByTestId('clip-viewer');
+  const video = viewer.getByTestId('clip-video');
+  await expect(video).toHaveAttribute('data-state', 'loaded', { timeout: 15_000 });
+  await viewer.getByTestId('clip-play').click();
+  await expect(video).toHaveJSProperty('muted', false);
+  const at = (): Promise<number> =>
+    video.evaluate((element: HTMLVideoElement) => element.currentTime);
+  await expect.poll(at, { timeout: 10_000 }).toBeGreaterThan(1.5);
 });

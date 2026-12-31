@@ -113,6 +113,8 @@ export function attemptWithVideo(): AttemptRecord {
         motionPeakMs: null,
         motionSpreadMs: null,
         motionLagMs: null,
+        audioLagMs: -895,
+        audioLagZ: 5.1,
       },
       {
         ...clip('laptop', 'solve'),
@@ -123,6 +125,8 @@ export function attemptWithVideo(): AttemptRecord {
         motionPeakMs: 62.4,
         motionSpreadMs: 48.5,
         motionLagMs: 56.4,
+        audioLagMs: null,
+        audioLagZ: null,
       },
     ],
     gyro: { ...GYRO },
