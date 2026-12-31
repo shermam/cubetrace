@@ -1417,3 +1417,35 @@ its two cameras on and checked, a phone paired and checked if at hand.
   back.
 - [ ] With the viewer open on the Timer page, Space, N, Delete and Esc do nothing to the timer (Esc
   closes the viewer).
+
+## After N2b — the native camera in the rig
+
+The laptop as the host, on https://shermam.github.io/cubetrace/ with its camera on, and the native app from
+CI's APK on the Moto g60 (`adb install -r`), signed in to the same account, on its tripod and its charger, both on
+one Wi-Fi. The web Camera page closed on that phone: only one of the two can have its camera.
+
+- [ ] The typed code: on the laptop, Camera settings → Cameras → Add camera; on the phone, **Pair**, the eight
+  characters typed (lower case, with a space), Pair. Within a few seconds the phone says "A camera of <laptop>:
+  you are phone-rear here" and its button beside Lock says "In the rig"; the laptop lists it as recording, at about
+  120 fps, with a picture every 2 s, the right way up. Write how long it took.
+- [ ] The clock: the phone's line goes from "clock syncing…" to "clock synced" within half a minute, with a round
+  trip of some ms. (The offset is a huge number, by design: the phone counts from its boot.)
+- [ ] The focus: the cube held still where it is solved, then on the laptop the phone's Focus set to Manual: the
+  phone says what the camera did ("locked: …" in its log, "the camera does NOT hold its focus" on the screen if
+  it does not). Write whether the picture is sharp and stays so.
+- [ ] The sync check of `phone-rear`, from the line under its picture (Start anyway: the app has no rectangle). It
+  passes. Write the lag and the spread: the lag is expected **under** the 30 ms of this phone's browser, since the
+  clips are timed by the sensor itself.
+- [ ] Five solves: each has the phone's two clips within seconds of its end, and the phone's "clips waiting" goes
+  back to none. In the viewer the phone's tile plays in step with the laptop's and the 3D cube. Write how long the
+  clips take to come (a 20 s solve is about 30 MB), and whether a tile stays behind.
+- [ ] One attempt exported, or its folder: `phone-rear.solve.frames.json` has intervals of about 8.3 ms, and both
+  `t0HostMs` and `t0RemoteMs`; the attempt is uploaded with all its files.
+- [ ] The Wi-Fi of the phone off right after a solve, and on after 20 s: "calling the host again…", then connected
+  without a new code, and the clip comes.
+- [ ] The app sent to the background and back: the laptop says not recording, then recording again; a solve
+  after it has its clips.
+- [ ] Leave on the phone: the laptop's list loses it at once, and the phone's recording ends by itself. Then **Pair
+  → Scan the QR code** with a new code (the first scan may download Google's scanner, and needs the network).
+- [ ] Twenty minutes of solves: the frames lost and the heat are in the events (`recording.minute`), so nothing to
+  write but whether the phone is hot by hand, and any attempt without the phone's clips.

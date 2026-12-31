@@ -102,7 +102,7 @@ class Diagnostics(
         guarded(events, "events") { add(tsMs, kind, facts) }
     }
 
-    /** What went wrong in [where]: `camera`, `encoder`, `recorder`, `signin` or `diagnostics`. */
+    /** What went wrong in [where]: `camera`, `encoder`, `recorder`, `rig`, `signin` or `diagnostics`. */
     fun error(where: String, message: String?) = record("error.app", "where" to where, "message" to message)
 
     /**

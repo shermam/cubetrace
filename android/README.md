@@ -1,11 +1,10 @@
 # cubetrace camera (Android)
 
 A native camera for the desk rig, for the 120 frames a second that the browser's capture never gives
-on the Moto g60 (`docs/DEVICES.md`). So far it is **the capture alone** (N1 of `docs/PLAN.md`): it
-previews, records at the camera's best rate with every frame's time, and measures itself while it does
-(the soak). Since N2a it signs in to the account of the web app and sends the evidence of each recording
-there by itself, so that nothing small is pulled off the phone by hand; the videos stay on it. It does not
-pair with a host yet: that is N2b.
+on the Moto g60 (`docs/DEVICES.md`). It previews, records at the camera's best rate with every frame's time,
+and measures itself while it does (the soak, N1 of `docs/PLAN.md`); it signs in to the account of the web app
+and sends the evidence of each recording there by itself (N2a); and it pairs with a host as a camera of its rig,
+which gets each attempt's clips from it (N2b, `docs/RTC.md` §12).
 
 ## Build
 
@@ -57,7 +56,7 @@ the two builds was made without the shared key.
 ## Sign in
 
 **Sign in**, at the top of the screen, opens Google's own sheet: choose the account the host is signed in to,
-since the evidence, and later the pairing, are the account's. The line beside it then shows the account's
+since the evidence and the pairing are the account's. The line beside it then shows the account's
 email, and the phone stays signed in across starts and updates until **Sign out**. The button rests while a
 recording runs, because the sheet opens over the app and leaving the app ends a recording.
 
@@ -68,9 +67,38 @@ the log. "Not signed in" is what Google reports as cancelled: the sheet closed b
 own, such as "Account reauth failed". Such a message, or an error that names the developer or the
 configuration, usually means that the build was not signed with the shared key.
 
+## Pair with a host
+
+On the host: Camera settings, Cameras, **Add camera**. On the phone, signed in to the same account: **Pair**, then the
+eight characters under the QR code (any case, spaces and hyphens ignored, I and L read as 1, O as 0), or **Scan the
+QR code**, which opens Google Play services' own scanner over the app. Pair rests while a soak records.
+
+From then on the phone is on its own. The line at the top says whose camera it is, the label the host gave it ("you are
+phone-rear-2 here"), the clock as the host measures it (the offset is a huge number, because this phone counts its
+time from its boot) and how many clips still wait for the host. The host has the phone's state and a picture every
+2 s, runs its sync check, asks for each attempt's clips, and can lock its focus, exposure and white balance: that is
+Focus set to Manual on its panel of the phone; nothing else of its controls works in a high-speed session.
+
+**The recording is the pairing's**: it begins with it, and ends with it, by itself, and Record rests meanwhile
+("In the rig"). It writes no video of its own. The encoder's frames go into a ring of files of 10 s in `files/ring`,
+of which the last three minutes are kept, about 270 MB at 12 Mbps, and each clip is copied out of it, from the
+keyframe before its window: nothing is encoded twice, and no memory is filled. The recording's folder has the CSV and
+the log alone, which are sent once the pairing is over.
+
+**The clips wait on the phone** in `files/camera-clips` until the host says that it has them, or does not want them:
+through a lost connection, and through the app's end. They go when the phone joins another session, or after a day.
+
+If the connection is lost, the phone calls again by itself for five minutes, without a new code. If the camera fails, it is
+opened again after 10 s. Keep the app on the screen: elsewhere its camera is closed, and the host is told that it does
+not record. **Leave** ends the pairing. The mode can be changed only while nothing records, so before Pair.
+
+The app keeps speaking the web companion's protocol because both are tested against the same examples,
+`packages/rtc/fixtures` (`docs/RTC.md` §12).
+
 ## What leaves the phone, and what never does
 
-Signed in, the app sends two things, both to the account's own space, and both by itself:
+To the host, over the Wi-Fi (encrypted, from device to device): the clips it asks for, and a small picture every 2 s
+while it wants one. To the account's own space, signed in, two things, both by itself:
 
 - **Events** (`docs/DIAGNOSTICS.md`, "The native app's evidence"): facts such as the app's start, the camera
   on, a recording's start, each of its minutes and its verdict, and errors. They carry the phone's name, its
@@ -91,9 +119,10 @@ the end is, or of this start when that one is no longer kept.
 **Send diagnostics** sends the log of this start now, without a recording, as `app-<start>`: for when the app
 does something wrong and there is no recording to show it.
 
-**The videos never leave the phone**: `adb pull` is still how to get them (below). Nor does a picture, the
-whole installation id, or the account's email, which is on the screen and in no log, event or file; what looks
-like an email or a MAC address is cut out of an event's texts.
+**No video goes to the account from the phone**: a soak's stay on it, and `adb pull` is still how to get them
+(below); the rig's clips go to the host, which uploads them with its own. Nor does a picture go there, or
+the whole installation id, which only the host is told, or the account's email, which is on the screen and in no
+log, event or file; what looks like an email or a MAC address is cut out of an event's texts.
 
 ## Use
 
@@ -101,7 +130,7 @@ The preview fills the screen, with the status over it. The left button is the mo
 **1080p120** (the default) and **720p240**; a phone with no high-speed configuration for 1080p gets a
 normal session at its highest range instead. Only hardware encoders are used: a phone with none that
 takes the mode says so. The right button is **Record**, the
-middle one **Lock** (below). Keep the app on the screen:
+middle one **Lock** (below). Above them, Sign in and Pair have sections of their own. Keep the app on the screen:
 going to another app or locking the phone closes the camera and ends the recording (its files are kept).
 
 Each recording is a folder, `soak-<start>`, in the app's own storage:
@@ -245,7 +274,7 @@ Read in Android's own documentation and source; the g60 may add limits of its ow
   `createHighSpeedRequestList` makes for a preview and an encoder has the encoder in every request and the
   preview in the first alone, and a high-speed session takes no other requests. So the motion and
   sharpness metrics are read back from every frame *the preview gets*, while recording: 30 a second at
-  1080p120 and at 720p240, all 60 in a normal session. N2's sync check has to know this.
+  1080p120 and at 720p240, all 60 in a normal session. The rig's sync check measures on those (`docs/RTC.md` §12).
 - **The encoder runs from the moment the camera opens**, recording or not, and what is not recorded is
   dropped as it comes out. A high-speed burst for the preview alone stalls the g60: in the first run on it
   (2026-12-30, a black preview and no frame recorded) the camera's own dump had frame 0 done and frames 1 to 8

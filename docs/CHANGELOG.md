@@ -17,6 +17,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   recording's report, CSV, frames files and log into the account's folder of the bucket, through the new
   function `signDiagnosticUpload` and under the same daily quota. The videos stay on the phone. The round
   report lists the app's recordings with their verdicts.
+- The native camera app is a camera of the rig (N2b; `android/README.md`, "Pair with a host"; `docs/RTC.md`
+  §12): Pair, with the host's code typed or its QR code scanned, and each attempt's clips come from it at 120
+  frames a second as from any phone, with the sync check, a picture every 2 s and, from the host, the lock of its
+  focus. The host needed no change.
 
 ### Changed
 

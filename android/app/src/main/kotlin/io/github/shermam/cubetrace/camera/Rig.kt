@@ -113,7 +113,7 @@ class Rig(private val context: Context, private val diagnostics: Diagnostics) {
     private val session by lazy {
         RigSession(
             scheduler,
-            RigStore({ diagnostics.account.uid }, worker.executor),
+            RigStore({ diagnostics.account.uid }) { scheduler.post(it::run) },
             RtcConnector(context, scheduler),
             clips,
             listOf(preview, controls, sync),

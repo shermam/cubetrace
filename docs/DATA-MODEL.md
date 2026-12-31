@@ -329,7 +329,7 @@ Two cameras may be more than this laptop encodes: …`).
 `docs/RTC.md`), the remote cameras, phones paired over WebRTC that film from another angle and send
 the host their clips (`local: false`). A remote camera's entry has `remote`, the device it runs on:
 `label`, that device's host label (Settings → This device on the phone, `host.label` of its own
-records; since T5.6 a phone's default label is its model), `platform`, its platform (`Android`), and
+records; since T5.6 a phone's default label is its model), `platform`, its platform (`Android`; `android-native` for the native camera app, N2b), and
 since T5.6 `model`, the device's model where its browser gives it (Chrome on Android: `moto g60`;
 null where it gives none, absent from the files written before), never its installation id; the
 entry's other fields are the phone's camera
