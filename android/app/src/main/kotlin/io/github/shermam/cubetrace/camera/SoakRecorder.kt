@@ -18,6 +18,8 @@ import io.github.shermam.cubetrace.camera.core.SoakReport
 import io.github.shermam.cubetrace.camera.core.SoakRow
 import io.github.shermam.cubetrace.camera.core.TimedFrame
 import io.github.shermam.cubetrace.camera.core.framesJson
+import io.github.shermam.cubetrace.camera.core.rig.RingSample
+import io.github.shermam.cubetrace.camera.core.rig.SampleRing
 import io.github.shermam.cubetrace.camera.core.thermalName
 import java.io.File
 import java.nio.ByteBuffer
@@ -25,9 +27,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
+/** What the frames of a recording in the ring share: all that a clip of them needs. */
+class RingFormat(val media: MediaFormat, val rotation: Int, val mode: CaptureMode, val phoneClock: Boolean)
+
 /**
  * One recording: its MP4 files of a minute each, a frames file beside each, the CSV of the meter's
- * seconds and the log, all in a folder of its own.
+ * seconds and the log, all in a folder of its own. As a camera of the rig it writes no video: its frames go
+ * into the [ring], from which the host's clips are cut (docs/RTC.md §12).
  *
  * Two threads: the writer has the muxer, so that a slow write never holds the encoder's callback; the
  * meter gives the encoded frames their times on the sensor's clock, writes a row a second, and writes a file's
@@ -45,6 +51,8 @@ class SoakRecorder(
     header: List<String>,
     /** The phone's heat and battery, asked once a row with the row's second. */
     private val phoneState: (Int) -> PhoneState,
+    /** Where the frames go instead of files, for the rig. */
+    private val ring: SampleRing<RingFormat>?,
     private val listener: Listener,
 ) {
     class PhoneState(
@@ -71,7 +79,14 @@ class SoakRecorder(
         val frames = ArrayList<TimedFrame>()
     }
 
-    private class Encoded(val segment: Segment, val ptsUs: Long, val key: Boolean, val outputNs: Long)
+    /** A written frame that waits for its time, in a file or in the ring. */
+    private class Encoded(
+        val segment: Segment?,
+        val inRing: RingSample?,
+        val ptsUs: Long,
+        val key: Boolean,
+        val outputNs: Long,
+    )
 
     private val writer = Worker("writer", Process.THREAD_PRIORITY_DEFAULT)
     private val meter = Worker("meter", Process.THREAD_PRIORITY_DEFAULT)
@@ -128,7 +143,7 @@ class SoakRecorder(
 
     init {
         // What the phone has slept since it booted: how far its two clocks are apart.
-        val sleptNs = clockDifference()
+        val sleptNs = PhoneClock.sleptNs()
         // The camera service puts an encoder's buffers on the monotonic clock when the sensor's is not.
         matcher = FrameMatcher(mode.intervalNs, if (phoneClock) listOf(sleptNs, 0L) else listOf(0L, sleptNs))
         csv.write(SoakRow.CSV_HEADER + "\n")
@@ -216,6 +231,7 @@ class SoakRecorder(
 
     private fun write(sample: EncodedSample) {
         if (failure.get() != null) return
+        if (ring != null) return writeIntoRing(ring, sample)
         try {
             val current = segment
             if (sample.key && (current == null || sample.ptsUs - current.firstPtsUs >= SEGMENT_US)) {
@@ -235,13 +251,29 @@ class SoakRecorder(
                 }
             open.muxer.writeSampleData(open.track, ByteBuffer.wrap(sample.data), info)
             open.written += 1
-            val wroteMs = (SystemClock.elapsedRealtimeNanos() - sample.outputNs) / 1e6
-            synchronized(lock) {
-                writeMaxMs = maxOf(writeMaxMs ?: 0.0, wroteMs)
-                pending += Encoded(open, sample.ptsUs, sample.key, sample.outputNs)
-            }
+            written(Encoded(open, null, sample.ptsUs, sample.key, sample.outputNs))
         } catch (e: Exception) {
             fail("A video file cannot be written: ${e.message}")
+        }
+    }
+
+    private fun writeIntoRing(ring: SampleRing<RingFormat>, sample: EncodedSample) {
+        try {
+            val kept =
+                ring.append(sample.data, sample.ptsUs, sample.key, sample.outputNs) {
+                    RingFormat(sample.format, rotation, mode, phoneClock)
+                } ?: return
+            written(Encoded(null, kept, sample.ptsUs, sample.key, sample.outputNs))
+        } catch (e: Exception) {
+            fail("The ring of frames cannot be written: ${e.message}")
+        }
+    }
+
+    private fun written(frame: Encoded) {
+        val wroteMs = (SystemClock.elapsedRealtimeNanos() - frame.outputNs) / 1e6
+        synchronized(lock) {
+            writeMaxMs = maxOf(writeMaxMs ?: 0.0, wroteMs)
+            pending += frame
         }
     }
 
@@ -392,7 +424,8 @@ class SoakRecorder(
             if (firstFrameNs == null) firstFrameNs = timestampNs
             lastFrameNs = timestampNs
             encodedGaps.add(timestampNs)
-            frame.segment.frames += TimedFrame(timestampNs, frame.key, match?.arrivalNs)
+            frame.segment?.let { it.frames += TimedFrame(timestampNs, frame.key, match?.arrivalNs) }
+            frame.inRing?.let { ring?.time(it, timestampNs, match?.arrivalNs) }
             if (match != null) {
                 encoder.add((frame.outputNs - match.arrivalNs) / 1e6)
                 checked += 1
@@ -427,6 +460,7 @@ class SoakRecorder(
 
     private fun finish() {
         row(final = true)
+        ring?.end()
         // A stream that fell silent before the stop lost the frames of its silence.
         val lastNs = synchronized(lock) { lastOutputNs }
         val silent = if (lastNs == null) 0L else encodedGaps.end(stopNs - lastNs, STOP_GRACE_NS)
@@ -479,21 +513,5 @@ class SoakRecorder(
         /** The silence before a stop that is only its way of ending. */
         const val STOP_GRACE_NS = 500_000_000L
         const val MIN_FREE_BYTES = 300_000_000L
-
-        /** `elapsedRealtimeNanos − nanoTime`, from the closest of some readings of the two. */
-        fun clockDifference(): Long {
-            var best = Long.MAX_VALUE
-            var difference = 0L
-            repeat(10) {
-                val before = System.nanoTime()
-                val boot = SystemClock.elapsedRealtimeNanos()
-                val after = System.nanoTime()
-                if (after - before < best) {
-                    best = after - before
-                    difference = boot - (before + after) / 2
-                }
-            }
-            return difference
-        }
     }
 }

@@ -10,9 +10,11 @@ import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import android.os.Process
+import android.os.SystemClock
 import android.view.Surface
 import io.github.shermam.cubetrace.camera.core.PictureMeter
 import io.github.shermam.cubetrace.camera.core.PictureMetrics
+import io.github.shermam.cubetrace.camera.core.rig.RigPreview
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -27,13 +29,19 @@ import java.nio.ByteOrder
 class GlPipeline(
     private val width: Int,
     private val height: Int,
-    /** A picture was read back: its metrics, and what the drawing and the reading cost, ms. */
-    private val onPicture: (PictureMetrics, Double) -> Unit,
+    /** A picture was read back: its metrics, its frame's times, and what the drawing and the reading cost, ms. */
+    private val onPicture: (PictureMetrics, FrameTimes, Double) -> Unit,
     /** The preview has taken a frame of the camera's. */
     private val onFrameTaken: () -> Unit,
     private val onError: (String) -> Unit,
 ) {
     private val worker = Worker("gl", Process.THREAD_PRIORITY_DISPLAY)
+    /** The timestamp of a preview frame's buffer, and when it was taken from it (`elapsedRealtimeNanos`). */
+    class FrameTimes(val timestampNs: Long, val takenNs: Long)
+
+    /** A picture read back at [width] × [height], RGBA from the top, upright for the phone's natural orientation. */
+    class Picture(val width: Int, val height: Int, val pixels: ByteBuffer, val costMs: Double)
+
     private var meter: PictureMeter? = null
     private val pixels = ByteBuffer.allocateDirect(METRIC_WIDTH * METRIC_HEIGHT * 4).order(ByteOrder.nativeOrder())
     private val luma = ByteArray(METRIC_WIDTH * METRIC_HEIGHT)
@@ -52,6 +60,8 @@ class GlPipeline(
 
     private var texture = 0
     private var framebuffer = 0
+    private var pictureFramebuffer = 0
+    private var pictureWanted: ((Picture?) -> Unit)? = null
     private var screenProgram = 0
     private var metricProgram = 0
     private lateinit var surfaceTexture: SurfaceTexture
@@ -98,12 +108,34 @@ class GlPipeline(
     }
 
     /**
+     * Reads the next frame back with its longer side at [PICTURE_SIZE], and gives it on the pipeline's own
+     * thread; null when none will come.
+     */
+    fun picture(done: (Picture?) -> Unit) {
+        val asked =
+            worker.handler.post {
+                pictureWanted?.invoke(null)
+                pictureWanted = done
+                if (released || failed) givePicture(null)
+            }
+        // The thread has ended.
+        if (!asked) done(null)
+    }
+
+    private fun givePicture(picture: Picture?) {
+        val wanted = pictureWanted
+        pictureWanted = null
+        wanted?.invoke(picture)
+    }
+
+    /**
      * Frees everything, and returns when it has: the screen's surface can then have another pipeline. The
      * camera must no longer write into [cameraSurface].
      */
     fun release() {
         worker.call {
             released = true
+            givePicture(null)
             surfaceTexture.setOnFrameAvailableListener(null)
             cameraSurface.release()
             surfaceTexture.release()
@@ -172,27 +204,7 @@ class GlPipeline(
         GLES30.glTexParameteri(target, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(target, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
 
-        GLES30.glGenRenderbuffers(1, names, 0)
-        GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, names[0])
-        GLES30.glRenderbufferStorage(
-            GLES30.GL_RENDERBUFFER,
-            GLES30.GL_RGBA8,
-            METRIC_WIDTH,
-            METRIC_HEIGHT,
-        )
-        val renderbuffer = names[0]
-        GLES30.glGenFramebuffers(1, names, 0)
-        framebuffer = names[0]
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, framebuffer)
-        GLES30.glFramebufferRenderbuffer(
-            GLES30.GL_FRAMEBUFFER,
-            GLES30.GL_COLOR_ATTACHMENT0,
-            GLES30.GL_RENDERBUFFER,
-            renderbuffer,
-        )
-        check(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE) {
-            "The metrics' framebuffer is not complete."
-        }
+        framebuffer = framebuffer(METRIC_WIDTH, METRIC_HEIGHT)
 
         surfaceTexture = SurfaceTexture(texture)
         surfaceTexture.setDefaultBufferSize(width, height)
@@ -200,13 +212,36 @@ class GlPipeline(
         return Surface(surfaceTexture)
     }
 
+    /** A framebuffer to draw into and read back, with a picture of its own. */
+    private fun framebuffer(width: Int, height: Int): Int {
+        val names = IntArray(1)
+        GLES30.glGenRenderbuffers(1, names, 0)
+        GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, names[0])
+        GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_RGBA8, width, height)
+        val renderbuffer = names[0]
+        GLES30.glGenFramebuffers(1, names, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, names[0])
+        GLES30.glFramebufferRenderbuffer(
+            GLES30.GL_FRAMEBUFFER,
+            GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_RENDERBUFFER,
+            renderbuffer,
+        )
+        check(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            "A framebuffer of $width × $height is not complete."
+        }
+        return names[0]
+    }
+
     private fun onFrame() {
         if (failed) return
         try {
             // Every frame, whatever is done with it: the camera needs its buffer back.
             surfaceTexture.updateTexImage()
+            val takenNs = SystemClock.elapsedRealtimeNanos()
             onFrameTaken()
-            if (measuring) measure() else meter = null
+            if (measuring) measure(takenNs) else meter = null
+            if (pictureWanted != null) givePicture(readPicture())
             // At most the screen's own rate.
             val now = surfaceTexture.timestamp
             if (window != EGL14.EGL_NO_SURFACE && (now - lastDrawnNs >= SCREEN_INTERVAL_NS || now < lastDrawnNs)) {
@@ -215,11 +250,36 @@ class GlPipeline(
             }
         } catch (e: RuntimeException) {
             failed = true
+            givePicture(null)
             onError("The preview stopped: ${e.message}.")
         }
     }
 
-    private fun measure() {
+    /** The frame small and upright, for a thumbnail. */
+    private fun readPicture(): Picture {
+        val start = System.nanoTime()
+        surfaceTexture.getTransformMatrix(matrix)
+        val turned = turned()
+        val scale = PICTURE_SIZE.toFloat() / maxOf(width, height)
+        val w = ((if (turned) height else width) * scale).toInt()
+        val h = ((if (turned) width else height) * scale).toInt()
+        if (pictureFramebuffer == 0) pictureFramebuffer = framebuffer(PICTURE_SIZE, PICTURE_SIZE)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pictureFramebuffer)
+        GLES30.glViewport(0, 0, w, h)
+        // OpenGL reads from the bottom row up: drawn upside down, the rows come from the top.
+        android.opengl.Matrix.translateM(matrix, 0, 0f, 1f, 0f)
+        android.opengl.Matrix.scaleM(matrix, 0, 1f, -1f, 1f)
+        drawTexture(screenProgram)
+        val pixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels)
+        pixels.rewind()
+        return Picture(w, h, pixels, (System.nanoTime() - start) / 1e6)
+    }
+
+    /** The camera's transform turns the picture by a quarter, which exchanges its sides. */
+    private fun turned() = kotlin.math.abs(matrix[0]) < kotlin.math.abs(matrix[1])
+
+    private fun measure(takenNs: Long) {
         val start = System.nanoTime()
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, framebuffer)
         GLES30.glViewport(0, 0, METRIC_WIDTH, METRIC_HEIGHT)
@@ -242,7 +302,7 @@ class GlPipeline(
         for (i in luma.indices) luma[i] = pixels.get(i * 4)
         // A recording's first picture has none before it to have moved from.
         val meter = meter ?: PictureMeter(METRIC_WIDTH, METRIC_HEIGHT).also { meter = it }
-        onPicture(meter.measure(luma), costMs)
+        onPicture(meter.measure(luma), FrameTimes(surfaceTexture.timestamp, takenNs), costMs)
     }
 
     private fun draw() {
@@ -252,9 +312,8 @@ class GlPipeline(
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         surfaceTexture.getTransformMatrix(matrix)
-        // The camera's transform turns the picture upright for the phone's natural orientation: a
-        // quarter turn exchanges its sides.
-        val turned = kotlin.math.abs(matrix[0]) < kotlin.math.abs(matrix[1])
+        // Upright for the phone's natural orientation.
+        val turned = turned()
         val pictureWidth = if (turned) height else width
         val pictureHeight = if (turned) width else height
         val scale = minOf(windowWidth.toFloat() / pictureWidth, windowHeight.toFloat() / pictureHeight)
@@ -304,8 +363,9 @@ class GlPipeline(
     private fun eglError() = "EGL error 0x${EGL14.eglGetError().toString(16)}"
 
     private companion object {
-        const val METRIC_WIDTH = 64
-        const val METRIC_HEIGHT = 36
+        const val METRIC_WIDTH = PictureMeter.WIDTH
+        const val METRIC_HEIGHT = PictureMeter.HEIGHT
+        const val PICTURE_SIZE = RigPreview.SIZE
         const val SCREEN_INTERVAL_NS = 15_000_000L
 
         // A quad of four corners made from the vertex's number: no buffers to bind.

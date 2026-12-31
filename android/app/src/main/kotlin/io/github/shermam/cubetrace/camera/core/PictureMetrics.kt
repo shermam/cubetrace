@@ -55,7 +55,19 @@ class PictureMeter(private val width: Int, private val height: Int) {
     }
 
     companion object {
+        /** The size of the pictures the preview reads back: 16:9, as the sensor gives it. */
+        const val WIDTH = 64
+        const val HEIGHT = 36
+
         /** A pixel has changed when its luma moved by more than this (`CHANGE_LEVELS` of motion.ts). */
         const val CHANGE_LEVELS = 12
     }
 }
+
+/**
+ * A preview frame's time on the sensor's clock, ns, from the timestamp of its buffer and when it was taken
+ * from it. Android leaves the sensor's own timestamp on a preview texture's buffers, by its documentation;
+ * where a phone puts them on the monotonic clock, as it does an encoder's, that clock is [sleptNs] behind.
+ */
+fun previewTimeNs(timestampNs: Long, takenNs: Long, sleptNs: Long): Long =
+    listOf(timestampNs, timestampNs + sleptNs).firstOrNull { takenNs - it in 0..1_000_000_000L } ?: timestampNs

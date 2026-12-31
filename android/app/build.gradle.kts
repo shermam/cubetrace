@@ -35,6 +35,8 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = appVersion.get()
+        // libwebrtc is some 12 MB for each kind of processor: the phones', not the emulators'.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "COMMIT", "\"${appCommit.get()}\"")
     }
 
@@ -53,6 +55,15 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.all {
+            // The protocol's examples, which the web's tests read too (docs/PLAN.md, N2b).
+            val fixtures = rootProject.file("../packages/rtc/fixtures")
+            it.inputs.dir(fixtures)
+            it.systemProperty("rtc.fixtures", fixtures.path)
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -69,6 +80,11 @@ dependencies {
     implementation("androidx.credentials:credentials:1.6.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
+
+    // The rig (docs/PLAN.md, N2b): libwebrtc prebuilt, in Java, for its data channel; and Play services' own
+    // code scanner, whose screen needs neither a permission nor this app's camera.
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     testImplementation("junit:junit:4.13.2")
     // A JSON parser for the JVM tests (Android's own is a stub there).
