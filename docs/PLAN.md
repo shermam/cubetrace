@@ -18,7 +18,7 @@ Status legend: ⬜ not started · 🟦 in progress (branch named) · 🟨 in rev
 | 3. Cloud | Firebase auth, session index, upload queue with signed URLs (R2 or GCS by configuration), budget alert, QA view across devices. | ✅ 0.3.0 (2026-10-02: T3.0–T3.6 merged and deployed; the tag from the GitHub UI on 2896591 or later). Follow-ups T3.6–T3.9 merged the same day (the installed app's sign-in, the cube's whole record, the 3D cube in the clip viewer, the diagnostics events), for 0.4.0 |
 | 4. Remote cameras | WebRTC pairing by QR, clock sync, remote cuts, clip transfer over the data channel. | ✅ 0.4.0 (2026-10-04: T4.0–T4.4, T4.2a and T4.2b merged and deployed; the tag from the GitHub UI on 16ad587). Open: #61 closes when a pairing stays converged for 20 minutes; the measured cells of `docs/DEVICES.md` |
 | 5. The rig's eyes and hands | The phone's picture at full size with its health, remote camera controls from the laptop, the host's capture latency measured per attempt, every phone's clips, the laptop's cameras more than one. | ✅ 0.5.0 (2026-10-15: T5.1–T5.3 on 10-09 and 10-15, T5.2a, T5.6 and T5.5 added from the first week's events and the owner's asks, T5.4; merged and deployed; the tag from the GitHub UI on c6e153b pending, v0.4.0's on 16ad587 too). Open: issue #67 until the "After T5" round; the cells of `docs/DEVICES.md` |
-| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | ✅ done 2026-12-31 (T6.1 #76, N1 #77, N2a #78, N2b #79, N3 #80); the `v0.6.0` tag after the owner's daylight round ("After N3"); N4 (the mode as a control, the heat) in progress |
+| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | ✅ done 2026-12-31 (T6.1 #76, N1 #77, N2a #78, N2b #79, N3 #80); the `v0.6.0` tag after the owner's daylight round ("After N3"); N4 (the mode as a control, the heat) in progress; T6.2 (the sound in step) next |
 | 7. Community | consent flow, quotas, delete-my-data, community mode. | ⬜ |
 
 ## Phase 1 task board
@@ -3222,6 +3222,7 @@ USB webcam gives the laptop 60 since T5.5). A second g60 is on the owner's desk 
 | N2b | `android`: a camera of the rig: pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N2a | ✅ 2026-12-31 (#79) |
 | N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2b | ✅ 2026-12-31 (#80) |
 | N4 | `android` + `rtc` + `web`: the capture mode (1080p120, 720p240, 60) switchable while paired, on the phone and from the host's panel as the other controls; the phone's temperature in `state` and on the host; the clips' lag when the check found no peak; the two-phone session's stalls read | N3 | 🟨 |
+| T6.2 | `capture` + `core` + `web`: the sound in step: the laptop clips' audio placed 0.9 s early in the day session (26 ms at night) found and fixed at the capture; the audio's own lag measured per clip from the cube's clicks (`audioLagMs`); the viewer plays the sound on the world's clock as it shows the pictures | T6.1, N4 | ⬜ |
 
 Waves: T6.1 first (one agent); N0 by the owner meanwhile; N1 → N2a → N2b → N3, one agent at a time.
 
@@ -3774,6 +3775,67 @@ were real jitter of 7 to 30 ms).
 Acceptance: the owner switches a paired phone to 720p240 from its screen and the other from the
 laptop's panel, both keep sending clips, the viewer shows them at about 240 fps; the laptop's line
 shows each phone's temperature; CI green.
+
+### T6.2 — the sound in step
+
+**What the owner heard, and what the files say.** In the grid (T6.1), on the day session's solves,
+the clicks of the first turns come before the turns show. Measured on the laptop clips (the only
+ones with sound) by the cube's own clicks: a band-passed (2 to 10 kHz) onset envelope of the clip's
+audio at 1 ms, averaged at the cube's move times (the attempt's clock fit) plus a lag, gives a
+single sharp peak where the clicks sit; the same average over the picture's motion energy (the
+frames' differences at 64 × 36) peaks at +52 ms for the laptop, the sync check's +54, which
+validates the method. Session `3b2f2620` (2026-12-31 by day, the host at 0.6.0 · 5b02871, both
+cameras of the host started in the same second, two native phones): the audio leads the cube's time
+by **891, 896 and 911 ms** (attempts 30 solve, 10 solve, 30 scramble; z = 7 to 9; 56 of 72, 54 of 78
+and 26 of 30 moves with a click within ±40 ms of that lag), and each clip's audio is 0.7 s shorter
+than its video (23.59 against 24.27 s). Session `6c1de904` (the night before, the host at 0.5.0 ·
+42643e8, the two cameras started 20 s apart): the audio sits **26 ms after** the cube's time (z = 6.5,
+43 of 71), as long as its video. The pictures are right in both (the frames' alignment with the cube
+is the sync check's and the ML pipeline's; the sound is used by nothing yet). Inside the capture, an
+audio chunk is placed on the frames' clock by `RingBuffer.audioRebaseUs` (issue #33): the median
+arrival offset (arrival less timestamp) of the newest 256 audio chunks less the video's, measured at
+every keyframe, applied whenever it exceeds `AUDIO_REBASE_MS` (100 ms); on this laptop the audio's
+timestamps count on a clock of their own, so the rebase is about 45 hours in both sessions
+(`clip.saved`'s `audioRebasedMs` 162,776,429.9 by day, 120,115,564.7 at night, steady to 0.1 ms
+within a session), and the 0.9 s is an error of that estimate, or of the audio's timestamps, that
+held for the whole day session. The coordinator's measurement script is
+`audio_offset.py` (the clip's audio against the attempt's moves; in the coordination container's
+scratch, to be brought into the repository by this task as the test's oracle).
+
+Contract: (1) **The cause and the fix** (`capture`). Find why the day session's audio was placed
+0.9 s early while the night's was within 26 ms: the candidates are the two host cameras starting in
+the same second (T5.5) inflating one kind's arrival offsets while the medians were taken, the audio's
+timestamps counting samples after a gap, and the AudioEncoder's or the worker's queueing; the e2e
+suite's fake cameras and `packages/capture`'s tests are where to reproduce; fix it at the source and
+make the estimate robust to the startup (take it from a steady window, or from the timestamps'
+own relation where both count on one clock), with a test that pins the failure as found. (2) **The
+audio's own lag** (`capture`, `core`, `web`). The host measures each clip's audio against the cube's
+clicks as the coordinator did (the onset envelope of the clip's sound averaged at the attempt's
+move times over lags of −1.5 to +0.5 s; the peak's lag and its z), on the clip worker after the cut,
+and records `audioLagMs` (the lag of the sound after the cube's time; negative when it leads) and
+`audioLagZ` in the clip's record (`docs/DATA-MODEL.md` §7, additive, null when the clip has no
+sound or no peak stands out), with the `clip.saved` event carrying both; a bound on the cost (a
+clip's audio decoded once at 48 kHz mono; say the ms per clip in the Outcome). (3) **The viewer**
+(`web`). The sound of the chosen tile plays on the world's clock as its pictures do: through the
+Web Audio API (a `MediaElementAudioSourceNode` into a `DelayNode`) the sound is delayed by the
+camera's lag (`syncResidualMs`, the picture's shift the tiles already apply) plus the clip's
+`audioLagMs` when it leads (a negative lag), so that a click lands on the turn; a lead that the
+delay cannot absorb (over 2 s) is shown in the caption ("sound 0.9 s early") rather than played
+wrong; the sound select, the speeds and the step unchanged. (4) **Docs**: `docs/DATA-MODEL.md` §7,
+`docs/DIAGNOSTICS.md` (`clip.saved`), `docs/DEVICES.md` (the laptop's sound: the measured lags),
+`docs/ARCHITECTURE.md` where the ring buffer's rebase is described, `docs/CHANGELOG.md`
+(Unreleased), "After T6.2" in `docs/MANUAL-TESTS.md` (listen to three solves in the grid: the
+clicks on the turns at 1× and 0.25×; a session recorded with both host cameras started together).
+(5) **Tests**: the rebase under the failure found; the lag measurement on a synthetic clip (clicks
+at known times, with and without a lead); the viewer's delay in a unit test over a fake audio
+graph; `npm run lint && npm test && npm run build && npm run e2e` green; CI green. (6) **Nothing
+else**: no change to the native app, the protocol or the records beyond the two additive fields;
+the clips already in the bucket stay as they are (their audio's lag can be measured with the same
+tool later, if the sound is ever used).
+
+Acceptance: on a new session with both host cameras started together, the laptop clips' audio sits
+within ±60 ms of the cube's time by the measurement (the night session's 26 ms is the mark), and the
+owner hears the clicks on the turns in the grid.
 
 ## Phase 7
 
