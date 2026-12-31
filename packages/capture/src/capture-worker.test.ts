@@ -642,8 +642,8 @@ describe('CaptureWorker', () => {
   it.each([0, 162_776_429.9])(
     "places the sound where it was heard when the encoder's start lost 900 ms of it, on a clock %d ms from the frames' (T6.2)",
     async (clockMs) => {
-      // The day session of 2026-12-31: the first input is read, the browser takes 0.9 s to say which
-      // codecs it encodes, and the microphone's stream has dropped what came meanwhile.
+      // The day session of 2026-12-31: the first input is read, the browser is slow to say
+      // which codecs it encodes, and the microphone's stream drops 0.9 s of what comes meanwhile.
       let answer: () => void = () => undefined;
       FakeAudioEncoder.supportAnswer = new Promise((resolve) => {
         answer = resolve;

@@ -442,6 +442,46 @@ test('a clip asked from before the buffer began is saved from its first keyframe
   await expect(page.getByTestId('lab-status')).toHaveText('Stopped.');
 });
 
+test('the sound stays with the picture when the audio encoder is slow to start (T6.2)', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  // The browser takes 1.6 s to say which audio it encodes: the microphone's stream keeps half a second
+  // meanwhile, so that over a second of sound is lost right after the first 10 ms. The encoder counts
+  // its samples as if they followed one another: the sound was that much early, and ended that much
+  // before the picture, in every clip of the day session of 2026-12-31.
+  const slow = `
+    if (typeof AudioEncoder !== 'undefined') {
+      const answer = AudioEncoder.isConfigSupported.bind(AudioEncoder);
+      AudioEncoder.isConfigSupported = async (config) => {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        return answer(config);
+      };
+    }
+  `;
+  let slowed = 0;
+  await page.route(/worker[^/]*\.js/, async (route) => {
+    const response = await route.fetch();
+    slowed += 1;
+    await route.fulfill({ response, body: `${slow}\n${await response.text()}` });
+  });
+  await page.goto('/capture-lab');
+  await record(page, 6);
+  const saved = await saveLast3s(page);
+  expect(slowed).toBeGreaterThan(0);
+
+  const mp4 = await readLabFile(page, 'lab.solve.mp4');
+  const input = new Input({ source: new BufferSource(new Uint8Array(mp4)), formats: ALL_FORMATS });
+  const audioTrack = await input.getPrimaryAudioTrack();
+  const audioToMs = ((await audioTrack?.computeDuration()) ?? 0) * 1000;
+  const shortMs = saved.frames.durationMs - audioToMs;
+  console.log(`slow audio encoder: the sound ends ${shortMs.toFixed(0)} ms before the picture`);
+  expect(Math.abs(shortMs)).toBeLessThan(250);
+
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByTestId('lab-status')).toHaveText('Stopped.');
+});
+
 test('the production build under /cubetrace/ starts the worker from its own chunk, which saves clips', async ({
   page,
 }) => {

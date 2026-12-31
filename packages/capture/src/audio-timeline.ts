@@ -3,9 +3,10 @@
 // audio that never reached the encoder (the microphone's stream drops what is not read in time) is not
 // in the count, and every chunk after the gap is stamped early by the gap, for the rest of the
 // recording. That is how the laptop's sound came 0.9 s early on 2026-12-31: the worker reads the first
-// input, then waits for the browser to say which codecs it encodes, which with two cameras starting
-// at once took most of a second, while the microphone's stream kept its last few inputs only. So the
-// chunks are placed here by the inputs their samples came from. Pure TypeScript: tested in Node.
+// input, then waits for the browser to say which codecs it encodes, which can take more than a second
+// (two cameras started at once), while the microphone's stream keeps only its last half second
+// (`AUDIO_PROCESSOR_BUFFER`). So the chunks are placed here by the inputs their samples came from. Pure
+// TypeScript: tested in Node.
 
 /**
  * A chunk's count is corrected when it is this far, ms, from the timestamps of the inputs its samples
