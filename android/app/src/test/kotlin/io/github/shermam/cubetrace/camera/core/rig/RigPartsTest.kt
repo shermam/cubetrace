@@ -1,5 +1,7 @@
 package io.github.shermam.cubetrace.camera.core.rig
 
+import io.github.shermam.cubetrace.camera.core.CaptureMode
+import io.github.shermam.cubetrace.camera.core.FpsRange
 import io.github.shermam.cubetrace.camera.core.LockControl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -142,7 +144,21 @@ class RigPartsTest {
 
     private var cameraOn = true
     private val locks = ArrayList<Boolean>()
-    private val controls = RigControls(scheduler, { cameraOn }, { locks += it })
+    private val fullHd = CaptureMode(1920, 1080, FpsRange(120, 120), highSpeed = true)
+    private val hd = CaptureMode(1280, 720, FpsRange(240, 240), highSpeed = true)
+    private var mode = fullHd
+    private val asked = ArrayList<String>()
+    private val controls =
+        RigControls(
+            scheduler,
+            { cameraOn },
+            { listOf(fullHd, hd) },
+            { mode.id.takeIf { cameraOn } },
+            { locks += it },
+            { asked += it },
+        )
+
+    private fun setMode(id: String) = controls.onMessage(host("set-controls", "values" to mapOf("mode" to id)))
 
     private fun last() = channel.of("controls").last()
 
@@ -204,5 +220,82 @@ class RigPartsTest {
         controls.onMessage(host("set-controls", "values" to mapOf("focusMode" to "manual")))
         assertEquals("The phone's camera is not on.", channel.of("controls-failed").last().text("message"))
         assertTrue(locks.isEmpty())
+    }
+
+    @Test
+    fun aChangeOfTheModeIsAnsweredByTheCameraItOpened() {
+        controls.attach(channel)
+        assertEquals("1080p120", last().map("values")["mode"])
+        assertEquals(
+            listOf(
+                mapOf("id" to "1080p120", "width" to 1920L, "height" to 1080L, "fps" to 120.0),
+                mapOf("id" to "720p240", "width" to 1280L, "height" to 720L, "fps" to 240.0),
+            ),
+            last().map("controls")["modes"],
+        )
+        controls.onMessage(host("set-controls", "values" to mapOf("focusMode" to "manual")))
+        val before = channel.sent.size
+        setMode("720p240")
+        assertEquals(listOf("720p240"), asked)
+        // The camera still streams in the old mode, then closes, its lock with it: none of it is an answer.
+        controls.onLock(LockControl.Stage.HELD)
+        cameraOn = false
+        controls.onCamera()
+        assertEquals("nothing is said on the way", before, channel.sent.size)
+        setMode("1080p120")
+        controls.onMessage(host("set-controls", "values" to mapOf("focusMode" to "manual")))
+        assertEquals("one change at a time", 2, channel.of("controls-failed").size)
+        assertEquals(listOf("720p240"), asked)
+        mode = hd
+        cameraOn = true
+        controls.onCamera()
+        assertEquals("720p240", last().map("values")["mode"])
+        assertEquals("opened in auto", "continuous", last().map("values")["focusMode"])
+        // And on it goes.
+        setMode("1080p120")
+        assertEquals(listOf("720p240", "1080p120"), asked)
+    }
+
+    @Test
+    fun aModeThePhoneDoesNotHaveIsRefused() {
+        controls.attach(channel)
+        setMode("480p960")
+        assertEquals(
+            "The phone has no mode 480p960: it has 1080p120, 720p240.",
+            channel.of("controls-failed").single().text("message"),
+        )
+        controls.onMessage(host("set-controls", "values" to mapOf("mode" to "720p240", "focusMode" to "manual")))
+        assertEquals("a mode goes alone", 2, channel.of("controls-failed").size)
+        // The one it is in is answered at once, the camera left alone.
+        setMode("1080p120")
+        assertEquals(2, channel.of("controls").size)
+        assertTrue(asked.isEmpty() && locks.isEmpty())
+    }
+
+    @Test
+    fun aModeTheCameraDoesNotOpenInIsSaid() {
+        controls.attach(channel)
+        controls.onSwitchFailed("nobody asked")
+        assertTrue(channel.of("controls-failed").isEmpty())
+        setMode("720p240")
+        cameraOn = false
+        controls.onCamera()
+        controls.onSwitchFailed("The camera refuses 720p240.")
+        assertEquals("The camera refuses 720p240.", channel.of("controls-failed").single().text("message"))
+        cameraOn = true
+        controls.onCamera()
+        assertEquals("1080p120", last().map("values")["mode"])
+    }
+
+    @Test
+    fun aChangeByThePhonesOwnButtonKeepsTheHostsOut() {
+        controls.attach(channel)
+        controls.onSwitch()
+        setMode("720p240")
+        assertTrue(asked.isEmpty())
+        assertEquals(1, channel.of("controls-failed").size)
+        mode = hd
+        controls.onCamera()
+        assertEquals("720p240", last().map("values")["mode"])
     }
 }

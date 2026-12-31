@@ -63,6 +63,10 @@ object Protocol {
     const val MAX_TEXT = 1000
     const val MAX_DEVICE_MODEL = 100
 
+    /** The most capture modes a camera lists, and the most characters of a mode's id. */
+    const val MAX_CAPTURE_MODES = 8
+    const val MAX_CAPTURE_MODE_ID = 32
+
     private const val CHUNK_FRAME: Byte = 0x01
     private const val THUMBNAIL_FRAME: Byte = 0x02
 
@@ -346,12 +350,59 @@ object Protocol {
             "torch" to flag,
         )
 
+    private val modeId =
+        Shape { value, key ->
+            if (value !is String || value.isEmpty() || value.length > MAX_CAPTURE_MODE_ID) {
+                wrong(key, "a text of 1 to $MAX_CAPTURE_MODE_ID characters", value)
+            }
+            value
+        }
+
+    /** The controls, and the capture mode, which is none of them: no drift is of it. */
+    private val valueShapes = controlShapes + ("mode" to modeId)
+
     private val controlValues =
         Shape { value, key ->
             if (value !is Map<*, *>) wrong(key, "an object", value)
-            controlShapes.filterKeys(value::containsKey).mapValues { (name, shape) ->
+            valueShapes.filterKeys(value::containsKey).mapValues { (name, shape) ->
                 shape.read(value[name], "$key.$name")
             }
+        }
+
+    /** The capture modes a camera offers, each id once. */
+    private val captureModes =
+        Shape { value, key ->
+            val list =
+                list(
+                    fields(
+                        "id" to modeId,
+                        "width" to whole(1),
+                        "height" to whole(1),
+                        "fps" to number(Double.MIN_VALUE),
+                    ),
+                    MAX_CAPTURE_MODES,
+                ).read(value, key) as List<*>
+            if (list.distinctBy { (it as Map<*, *>)["id"] }.size != list.size) refuse("$key lists a mode twice.")
+            list
+        }
+
+    private val cameraControls =
+        Shape { value, key ->
+            val read =
+                fields(
+                    "exposureModes" to modes,
+                    "exposureTime" to range,
+                    "iso" to range,
+                    "focusModes" to modes,
+                    "focusDistance" to range,
+                    "whiteBalanceModes" to modes,
+                    "colorTemperature" to range,
+                    "zoom" to range,
+                    "torch" to flag,
+                    "modes" to nullable(captureModes),
+                ).read(value, key) as Map<*, *>
+            // A browser's camera has none, and does not say so.
+            if (read["modes"] == null) read - "modes" else read
         }
 
     private val drift =
@@ -392,6 +443,7 @@ object Protocol {
                     "sharpness" to nullable(atLeastZero),
                     "battery" to nullable(fields("level" to number(0.0, 1.0), "charging" to flag)),
                     "thermal" to nullable(oneOf("ok", "throttled")),
+                    "batteryCelsius" to nullable(time),
                     "pressure" to nullable(oneOf("nominal", "fair", "serious", "critical")),
                     "pressureSource" to nullable(oneOf("cpu", "thermals")),
                     "pendingClips" to count,
@@ -466,18 +518,7 @@ object Protocol {
             "preview" to fields("on" to flag),
             "controls" to
                 fields(
-                    "controls" to
-                        fields(
-                            "exposureModes" to modes,
-                            "exposureTime" to range,
-                            "iso" to range,
-                            "focusModes" to modes,
-                            "focusDistance" to range,
-                            "whiteBalanceModes" to modes,
-                            "colorTemperature" to range,
-                            "zoom" to range,
-                            "torch" to flag,
-                        ),
+                    "controls" to cameraControls,
                     "values" to controlValues,
                     "applied" to controlValues,
                     "drift" to drift,

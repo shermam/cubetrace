@@ -65,6 +65,27 @@ class SoakReportTest {
     }
 
     @Test
+    fun aHotBatteryIsForAPersonToJudgeWhateverTheStatus() {
+        val hot = good.copy(worstThermal = 0, worstHeadroom = 0.6, worstBatteryCelsius = 54.8)
+        assertEquals(Verdict.CHECK, hot.thermal)
+        assertEquals(
+            "CHECK thermal: worst status none (at most moderate), headroom 0.6 (1 is severe), battery at most " +
+                "54.8 °C; HOT: 45 °C or more, give it air or take it off its charger",
+            hot.lines()[2],
+        )
+        assertEquals(Verdict.PASS, hot.copy(worstBatteryCelsius = 44.9).thermal)
+        assertEquals(Verdict.FAIL, hot.copy(worstThermal = 3).thermal)
+    }
+
+    @Test
+    fun theHostIsToldThatThePhoneIsHot() {
+        assertEquals("ok", thermalHint(0, 44.9))
+        assertEquals("ok", thermalHint(1, null))
+        assertEquals("throttled", thermalHint(0, 45.0))
+        assertEquals("throttled", thermalHint(2, 30.0))
+    }
+
+    @Test
     fun theLatencyIsSureOnlyFromTheSensor() {
         assertEquals(Verdict.CHECK, good.copy(sensorToOutputMs = Reading(90.0, 120.0)).latency)
         assertEquals(Verdict.CHECK, good.copy(sensorToOutputMs = Reading(null, null)).latency)

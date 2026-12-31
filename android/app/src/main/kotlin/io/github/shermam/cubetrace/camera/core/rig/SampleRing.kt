@@ -1,7 +1,10 @@
 package io.github.shermam.cubetrace.camera.core.rig
 
+import java.io.EOFException
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 
 /** Why a window cannot be cut. */
 class CutRefused(message: String) : Exception(message)
@@ -32,18 +35,27 @@ class RingSample internal constructor(
  * this app could hold.
  *
  * [F] is what the frames of a recording share (their format). The frames are appended by one thread and get
- * their times from another; the cuts are read by a third.
+ * their times from another; the cuts are read by a third. **No thread touches the storage under the ring's lock**,
+ * which guards the index alone: the thread that gives the frames their times holds the recorder's lock
+ * meanwhile, which the encoder's callback and the camera's wait for, so that a write that waited for the
+ * storage would stop the encoder, and then the camera, for as long.
  */
 class SampleRing<F : Any>(
     private val folder: File,
     private val keepNs: Long = KEEP_NS,
     private val partNs: Long = PART_NS,
+    /** Writes the frame's bytes at that place of a file; the tests' own, to be slow. */
+    private val write: (FileChannel, ByteBuffer, Long) -> Unit = ::writeFully,
 ) {
     /** A file of frames, begun at a keyframe. */
     internal class Part(val file: File, val firstPtsUs: Long) {
-        val out = RandomAccessFile(file, "rw")
+        val channel: FileChannel = RandomAccessFile(file, "rw").channel
+
+        /** The appending thread's. */
         var size = 0L
-        var cuts = 0
+
+        /** The cuts that read it, and the write under way: it is not deleted before they are through. */
+        var users = 0
         var dropped = false
     }
 
@@ -83,26 +95,41 @@ class SampleRing<F : Any>(
      * of their own, as another recording's are (the phone was turned).
      */
     fun append(data: ByteArray, ptsUs: Long, key: Boolean, outputNs: Long, format: () -> F): RingSample? {
+        val now = if (key) format() else null
+        val take: Take<F>
+        var into: Part?
         synchronized(lock) {
-            val now = if (key) format() else null
             var going = takes.lastOrNull()?.takeUnless { it.ended }
             if (now != null && going != null && going.format != now) {
                 going.ended = true
                 going = null
             }
-            val take = going ?: Take(now ?: return null).also { takes += it }
-            val open = part
-            if (open == null || going == null || (key && (ptsUs - open.firstPtsUs) * 1000 >= partNs)) {
-                part = Part(File(folder, "ring-${(made++).toString().padStart(6, '0')}.bin"), ptsUs)
-                forgetBefore(ptsUs - keepNs / 1000)
+            take = going ?: Take(now ?: return null)
+            into = part?.takeUnless { going == null || (key && (ptsUs - it.firstPtsUs) * 1000 >= partNs) }
+            into?.let { it.users += 1 }
+        }
+        val target =
+            into ?: Part(File(folder, "ring-${(made++).toString().padStart(6, '0')}.bin"), ptsUs).also {
+                it.users = 1
+                deleting { gone ->
+                    part = it
+                    forgetBefore(ptsUs - keepNs / 1000, gone)
+                }
             }
-            val into = part!!
-            val sample = RingSample(ptsUs, key, data.size, outputNs, into, into.size)
-            into.out.seek(into.size)
-            into.out.write(data)
-            into.size += data.size
-            take.samples += sample
+        try {
+            write(target.channel, ByteBuffer.wrap(data), target.size)
+            val sample = RingSample(ptsUs, key, data.size, outputNs, target, target.size)
+            target.size += data.size
+            synchronized(lock) {
+                // Unless the ring was cleared meanwhile.
+                if (!target.dropped) {
+                    if (takes.lastOrNull() !== take) takes += take
+                    take.samples += sample
+                }
+            }
             return sample
+        } finally {
+            deleting { gone -> leave(target, gone) }
         }
     }
 
@@ -170,7 +197,7 @@ class SampleRing<F : Any>(
             while (!samples[first].key) first -= 1
             val chosen = samples.subList(first, last + 1).toList()
             val parts = chosen.map { it.part }.distinct()
-            parts.forEach { it.cuts += 1 }
+            parts.forEach { it.users += 1 }
             return Cut(
                 take.format,
                 chosen,
@@ -193,34 +220,37 @@ class SampleRing<F : Any>(
 
     /** The bytes of a frame of a cut not yet released. */
     fun read(sample: RingSample): ByteArray {
-        val data = ByteArray(sample.size)
-        synchronized(lock) {
-            sample.part.out.seek(sample.offset)
-            sample.part.out.readFully(data)
+        val data = ByteBuffer.allocate(sample.size)
+        while (data.hasRemaining()) {
+            if (sample.part.channel.read(data, sample.offset + data.position()) < 0) throw EOFException()
         }
-        return data
+        return data.array()
     }
 
     /** The cut was read: its files may go when their time comes. */
-    fun release(cut: Cut<F>) =
-        synchronized(lock) {
-            for (part in cut.parts) {
-                part.cuts -= 1
-                if (part.dropped && part.cuts == 0) delete(part)
-            }
-        }
+    fun release(cut: Cut<F>) = deleting { gone -> cut.parts.forEach { leave(it, gone) } }
 
     /** Forgets everything but what a cut still reads. */
     fun clear() =
-        synchronized(lock) {
-            takes.flatMap { it.samples }.map { it.part }.distinct().forEach(::drop)
-            part?.let(::drop)
+        deleting { gone ->
+            takes.flatMap { it.samples }.map { it.part }.distinct().forEach { drop(it, gone) }
+            part?.let { drop(it, gone) }
             part = null
             takes.clear()
         }
 
+    /** Runs [task] under the lock, and deletes after it, without the lock, the files it says are gone. */
+    private fun deleting(task: (gone: MutableList<Part>) -> Unit) {
+        val gone = ArrayList<Part>()
+        synchronized(lock) { task(gone) }
+        for (part in gone) {
+            runCatching { part.channel.close() }
+            part.file.delete()
+        }
+    }
+
     /** Forgets the files whose frames are all older than [ptsUs]. */
-    private fun forgetBefore(ptsUs: Long) {
+    private fun forgetBefore(ptsUs: Long, gone: MutableList<Part>) {
         for (take in takes) {
             while (true) {
                 val oldest = take.samples.firstOrNull()?.part ?: break
@@ -229,21 +259,21 @@ class SampleRing<F : Any>(
                 val endUs = next?.ptsUs ?: if (take.ended) take.samples.last().ptsUs else break
                 if (endUs > ptsUs) break
                 while (take.samples.firstOrNull()?.part === oldest) take.samples.removeFirst()
-                drop(oldest)
+                drop(oldest, gone)
             }
         }
         takes.removeAll { it.ended && it.samples.isEmpty() }
     }
 
-    private fun drop(part: Part) {
+    private fun drop(part: Part, gone: MutableList<Part>) {
         if (part.dropped) return
         part.dropped = true
-        if (part.cuts == 0) delete(part)
+        if (part.users == 0) gone += part
     }
 
-    private fun delete(part: Part) {
-        runCatching { part.out.close() }
-        part.file.delete()
+    private fun leave(part: Part, gone: MutableList<Part>) {
+        part.users -= 1
+        if (part.dropped && part.users == 0) gone += part
     }
 
     private companion object {
@@ -251,5 +281,10 @@ class SampleRing<F : Any>(
         const val KEEP_NS = 180_000_000_000L
         const val PART_NS = 10_000_000_000L
         const val OFFSET_FRAMES = 500
+
+        fun writeFully(channel: FileChannel, data: ByteBuffer, at: Long) {
+            val start = at - data.position()
+            while (data.hasRemaining()) channel.write(data, start + data.position())
+        }
     }
 }

@@ -33,6 +33,7 @@ import io.github.shermam.cubetrace.camera.core.rig.RigSync
 import io.github.shermam.cubetrace.camera.core.rig.SampleRing
 import io.github.shermam.cubetrace.camera.core.rig.Scheduler
 import io.github.shermam.cubetrace.camera.core.rig.tenth
+import io.github.shermam.cubetrace.camera.core.thermalHint
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -108,8 +109,15 @@ class Rig(private val context: Context, private val diagnostics: Diagnostics) {
     private val sync =
         RigSync(scheduler, { camera?.mode?.width ?: 1 }, { camera?.mode?.height ?: 1 }, { recording }, { phoneClock })
     private val preview = RigPreview(scheduler, ::grab, diagnostics::record)
-    private val controls =
-        RigControls(scheduler, { camera != null }) { locked -> main.post { camera?.engine?.setLocked(locked) } }
+    private val controls: RigControls =
+        RigControls(
+            scheduler,
+            { camera != null },
+            { camera?.rear?.modes.orEmpty() },
+            { camera?.mode?.id },
+            { locked -> main.post { camera?.engine?.setLocked(locked) } },
+            { id -> main.post { onMode?.invoke(id) ?: onModeFailed("The phone's app is not on its screen.") } },
+        )
     private val session by lazy {
         RigSession(
             scheduler,
@@ -127,6 +135,9 @@ class Rig(private val context: Context, private val diagnostics: Diagnostics) {
         private set
 
     var onChange: (() -> Unit)? = null
+
+    /** The host asks for the capture mode of this id: the screen, which has the camera, changes it. */
+    var onMode: ((String) -> Unit)? = null
 
     /** The phone is a camera of a session, or about to be: its capture records into the [ring]. */
     val joined: Boolean get() = view.state.joined
@@ -201,6 +212,12 @@ class Rig(private val context: Context, private val diagnostics: Diagnostics) {
     }
 
     fun onLock(stage: LockControl.Stage) = scheduler.post { controls.onLock(stage) }
+
+    /** The camera goes to another mode, by the phone's own button. */
+    fun onModeChange() = scheduler.post { controls.onSwitch() }
+
+    /** The camera did not open in the mode it was going to. */
+    fun onModeFailed(why: String) = scheduler.post { controls.onSwitchFailed(why) }
 
     private fun cameraChanged() =
         scheduler.post {
@@ -301,6 +318,8 @@ class Rig(private val context: Context, private val diagnostics: Diagnostics) {
                     latency.clear()
                     median.takeIf { recording && phoneClock }
                 }
+            val last = lastBattery()
+            val celsius = batteryCelsius(last)
             return Protocol.control(
                 "state",
                 "remoteMs" to scheduler.nowMs(),
@@ -309,8 +328,9 @@ class Rig(private val context: Context, private val diagnostics: Diagnostics) {
                 "frame" to mode?.let { mapOf("width" to it.width, "height" to it.height) },
                 "fps" to fps,
                 "sharpness" to sharpness,
-                "battery" to battery(),
-                "thermal" to if (power.currentThermalStatus < PowerManager.THERMAL_STATUS_MODERATE) "ok" else "throttled",
+                "battery" to battery(last),
+                "thermal" to thermalHint(power.currentThermalStatus, celsius),
+                "batteryCelsius" to celsius,
                 "pressure" to null,
                 "pressureSource" to null,
                 "pendingClips" to pendingClips,
@@ -318,9 +338,12 @@ class Rig(private val context: Context, private val diagnostics: Diagnostics) {
             )
         }
 
-        /** From the last battery broadcast, which the system keeps. */
-        private fun battery(): Map<String, Any?>? {
-            val last = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
+        /** The last battery broadcast, which the system keeps. */
+        private fun lastBattery(): Intent? =
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+
+        private fun battery(last: Intent?): Map<String, Any?>? {
+            if (last == null) return null
             val level = last.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = last.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
             if (level < 0 || scale <= 0 || level > scale) return null
