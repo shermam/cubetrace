@@ -232,6 +232,7 @@ spread under the limit of 50 ms plus a frame interval (83 ms at 30 fps, 67 at 60
 | MacBook Pro 2021 (office), Logitech Webcam C930e, 1080p30 | 2026-10-01, Chrome 154 | 177.4 ms / 11.6 ms / 6 kept of 8 (T2.11, GAN 12 ui) | — | 0.3 ms / 0.4 ms |
 | ThinkPhone, front camera | | | | |
 | ThinkPhone, rear camera | 2026-10-06, the phone as its own host (its own cube and camera, build 0.4.0 · 5dd2047), the coordinator from the diagnostics events | 25 ms / 46 ms / 6 kept of 10 (8 matched; T2.11) | — | — |
+| Moto g60, rear camera, the native app at 1080p120, a remote camera | 2026-12-31 (host 42395e8, app 4daa202), the coordinator from the diagnostics events | −40.3 ms / 63 ms / 7 kept (9 of 10 matched) | — | 2.9 ms, the reading of the preview's picture |
 
 The FaceTime row is the owner's first two checks of round 2 (issue #38, `fixtures/sync/`), made with
 app 0.2.0, whose detection (T2.8, the first rise of each turn's motion) failed both; T2.11 recomputed
@@ -371,6 +372,7 @@ facts of the pairing's events, the medians over its minutes with the range or th
 |---|---|---|---|---|---|---|---|
 | ThinkPhone paired to the MacBook Pro 2021, the owner's home Wi-Fi | 2026-10-04, the coordinator from the diagnostics events (20.7 minutes paired, 18 attempts, 36 cuts) | the least of the window 5.4 to 8.5 ms; the window's median and 95th percentile not recorded before T4.2b | 238 to 245 ms behind the laptop's, moving by about 7 ms over the 20 minutes (a few ppm) | with the band of T4.0 to T4.2: 2 to 14 samples kept of 60 at the cuts (7 at the median), their residuals' 95th percentile 0.7 to 1.7 ms; converged twice and withdrawn twice, 10 of the 36 cuts converged (on 2026-10-03, two pairings of 12 and 4 minutes never converged: issue #61) | 1.8 s at the median and 8.0 s at most, for clips of 12.9 MB at the median, at 7.0 MB/s at the median | none: no sync check of a phone's camera before T4.3 | not noted |
 | ThinkPhone paired to the MacBook Pro 2021, the owner's home Wi-Fi, after T4.3 (build 0.4.0) | 2026-10-05, the coordinator from the diagnostics events (three pairings, the first of 21.2 minutes ended by New session; 62 attempts, 124 cuts and clips) | the least kept 5.1 ms (4.7 to 5.9); the window's median 8.3 ms (6.9 to 14.4), its 95th percentile 49 ms (29 to 92) | −420.6 ms at the first record, −417.1 ms thirteen minutes later (the phone's clock gains about 4.5 ppm on the laptop's); `driftPpm` 4.7 over the minutes (−1.8 to 9.1) | converged 11 s after pairing; never withdrawn; the longest stretch 21.0 minutes, the whole first pairing; the window 60 samples (22 to 80), 47% kept (17 to 60%), 28 kept (10 to 39), spread 0.89 ms (0.49 to 1.36); 0 of 124 cuts before convergence, every margin 500 ms | 1.39 s at the median, 2.16 s at the 90th percentile, 5.65 s at most, for clips of 11.3 MB at the median (1.5 GB in 129 clips); 8.4 MB/s at the median (1.7 to 10.3); no transfer resumed | no sync check of the phone yet (its clips carry no lag); the laptop's own that session: 53 ms ± 47 | not noted |
+| Moto g60 with the native app at 1080p120, paired to the laptop, the owner's Wi-Fi | 2026-12-31 03:23 to 03:36 UTC, the coordinator from the events and the attempts' files (12 min 23 s, 8 solves, 16 cuts and clips, session `6c1de904`) | 31 ms at its least; the window's median 63 to 141 ms, its 95th percentile 190 to 270 | counted from the phone's boot, so about −1.8 × 10¹² ms; it held within 0.2 ms over the session | paired in 1.8 s by the typed code; 10 to 20 kept of 60 (17 to 34%); converged and withdrawn 14 times on T4.2b's terms, three attempts' cuts sent with `converged` false: N3 holds a convergence (`docs/RTC.md` §4) | all 16 in, none late or truncated: the cut answered 2.4 to 15 s after its window, then 1.55 to 2.47 MB/s (2.1 at the median): 13 s for the 30 MB of a 20 s solve, 21 s for the 45 MB of attempt 2 | −40.3 ms ± 63 by its check, −37.4 at the median of its solve clips (below); the laptop's own cameras that session: `laptop` 56.8 ± 24.5 (6 of 16 matched), `laptop-2` 22.8 ± 39.5 (11 of 13) | 12 minutes only: the battery 34.3 to 38.2 °C on the charger, the thermal status `none` throughout |
 
 The live preview's cost on the phone (T4.3: a fifth of the camera's resolution, at most 300 kbps and
 15 fps, beside the recording), from the spans with and without it:
@@ -393,6 +395,24 @@ own sync checks within 6 to 8 ms.
 |---|---|---|---|---|---|---|---|
 | ThinkPhone, rear camera | 1080 × 1920 (portrait) at 60 nominal and 30 measured (the probe of 2026-09-27); 4 Mbps asked (Standard, T2.10), its clips' rate not measured | steady: `mediaTime` steps of 33.32 ms, no frame dropped in 10 s (the probe) | 25 ms ± 46, 6 kept of 10, as its own host (2026-10-06); as a remote camera, not measured yet | not measured | exposure (to 0.08 ms, ISO 100 to 1594), focus (manual, single-shot, continuous), white balance, zoom 1 to 8×, the torch | not known yet (T5.1's open question) | not noted |
 | Moto g60, rear camera (new on 2026-10-09) | 1080 × 1920 (portrait) at 60 nominal and 30 measured; about 5 Mbps in its clips (2026-10-09, from the recordings) | less regular than the ThinkPhone's: 1% of the gaps over 50 ms, the largest 134 ms | 37 to 92 ms in its checks of 2026-10-09, each matching 5 to 7 of the 10 turns | about 30 ms (2026-10-09): its checks read 7 to 62 ms high | a manual exposure reads `none`, a focus distance its reciprocal, the torch resets the focus and the white balance (Control quirks, below) | none: its reports carry no pressure | not noted |
+| Moto g60, rear camera, **the native app** (N2b, 2026-12-31) | 1920 × 1080 at 120 nominal and 120.08 measured; HEVC Main (`hvc1`) at 12 Mbps, a keyframe a second, the turn (−180° here) in the MP4 | 8.3 and 8.4 ms, no gap in the clips; 4 of 89,328 frames dropped in 12 min 23 s (one second at 115.9 fps, at the sensor) | −40.3 ms ± 63, 7 kept, 9 of 10 matched | not by the video; by the solve clips' own motion (`motionLagMs`) −53, −41, −35, −46, −37, −37 and −36: −37.4 at the median | automatic in a high-speed session, but Lock (Focus: Manual, from the host), not tried yet; at night the focus hunted between 1.4 and 7.5 dioptres at ISO 1600 and 8.23 ms | none (the app has Android's thermal status instead) | the "After N3" round's: 12 minutes so far, in "Remote cameras" above |
+
+**The native g60's two lags.** Its frames are timed by the sensor, not by their arrival, so its lag is under the
+browser's on the same phone, and negative: the picture leads the cube's fitted turn by about 40 ms. The check's
+spread is the preview's, which a high-speed session gives at 30 fps (`frameIntervalMs` 33.3, `motionSpreadMs` 111
+in that check), not the clips'. Each solve clip's `motionLagMs` is the finer number, the one `cubetrace-ml` prefers;
+its median was within 3 ms of the check's.
+
+What the recording cost the phone in that session (from `recording.minute`, `preview.stopped` and the clips):
+
+| Native app on the Moto g60, 1080p120 | 2026-12-31, 12 min 23 s paired, at night |
+|---|---|
+| Sensor's time to the capture result in the app | 22 ms |
+| Encoder, median / p95 | 52 / 58 ms; at most 12 frames waiting |
+| Sensor's time to the encoder's output, median / p95 | 78 / 86 ms |
+| A picture of the preview read back for the motion (64 × 36) | 2.9 ms |
+| A thumbnail for the host, every 2 s, median / p95 | 2.1 / 4.6 ms |
+| Battery, on the charger | 34.3 to 38.2 °C; the thermal status `none` |
 
 ## Control quirks
 

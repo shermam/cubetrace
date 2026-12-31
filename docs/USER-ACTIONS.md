@@ -291,6 +291,13 @@ adds items; the owner ticks them when done (date and any detail that others need
   coordinator reads the events and the files. Then install the next CI build over it with
   `adb install -r`: it must not ask for an uninstall, and must open signed in.
 
+- [ ] **The "After N3" round (0.6.0, by daylight)**, the owner's next action: `docs/MANUAL-TESTS.md`, "After N3",
+  with the native app on both Moto g60s: Lock, thirty minutes paired, a fast cadence, the viewer. The coordinator
+  reads it from the events and fills `docs/DEVICES.md`.
+- [ ] **The `v0.6.0` release**, once that round is good, from the GitHub UI as `v0.5.0`'s above: tag `v0.6.0`,
+  Target: the merge commit of N3's pull request (or the latest fix the round asked for), title
+  `cubetrace 0.6.0`, the notes from the 0.6.0 section of `docs/CHANGELOG.md` → Publish release.
+
 **When the key changes** (a release key, or a new debug key), Google's sign-in refuses the app until the new
 key's fingerprints are added: `keytool -list -v -keystore <file> -alias <alias>` prints the SHA-1 and the
 SHA-256, and Firebase console → Project settings → Your apps → the Android app → Add fingerprint takes each.

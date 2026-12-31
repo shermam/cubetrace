@@ -3,7 +3,8 @@
 // its attempt.json, each clip's MP4 and frames file, and the session's session.json with the newest
 // of the session's attempts in the queue, again whenever it changed since it was last confirmed, once
 // it has stayed the same for SESSION_QUIET_MS (every attempt changes its summary: a session being
-// recorded sends it in its pauses and at its end, not with every attempt).
+// recorded sends it in its pauses and at its end, not with every attempt; one with a phone paired,
+// whose clock sync is written into it every minute, only once the phone is gone, or at the next start).
 //
 // - Order: the oldest session first, its attempts by index, each attempt's files in their order
 //   (attempt.json, then each clip's MP4 and frames file, then session.json).
@@ -84,7 +85,9 @@ export const INDEX_WAIT_MS = 30 * 1000;
 /**
  * A session.json that changed is sent once it has stayed the same this long: a session being
  * recorded changes it with every attempt (its summary), and each upload of it counts a file against
- * the day's quota.
+ * the day's quota. A paired phone's clock sync is written into it every minute while it is converged
+ * (T4.1), so with a phone connected this time never passes: the file goes this long after the phone
+ * left, or, if the page is closed before, at its next start (T4.2a, N3).
  */
 export const SESSION_QUIET_MS = 2 * 60 * 1000;
 

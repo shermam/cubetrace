@@ -52,6 +52,8 @@ describe('remoteStatusLine', () => {
   it("says a connected phone's frame rate, sharpness, recording and battery, as the host's own line does", () => {
     const parts = line({});
     expect(statusText(parts)).toBe('29.9 fps · sharpness 41 · recording · battery 83%, charging');
+    // A native camera's 120 (N3), as it is.
+    expect(partOf(line({ fps: 120.08 }), 'fps')).toEqual(['120.1 fps', 'plain']);
     expect(parts.map((part) => [part.key, part.tone])).toEqual([
       ['fps', 'plain'],
       ['sharpness', 'ok'],

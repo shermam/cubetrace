@@ -5,6 +5,7 @@ import {
   MAX_TRIM,
   type TimedClip,
   catchUpRate,
+  clipRate,
   clipTiming,
   clipsExtent,
   fastestClip,
@@ -133,6 +134,34 @@ describe('stepFrom', () => {
     // From inside a frame, back to the one before it, and to the very start.
     expect(stepFrom(dropped, at(80), -1)).toBe(at(0));
     expect(stepFrom(dropped, at(100), -1)).toBe(at(30 + INTO_FRAME_MS));
+  });
+
+  it('goes by the 8.3 ms of a 120 fps clip beside the laptop’s (N3)', () => {
+    const { clip } = timed(1000, 601, 1000 / 120, -40);
+    // Its frames file as the native app writes it: intervals to 0.1 ms, two of 8.3 and one of 8.4.
+    const dtMs = [0, ...Array.from({ length: 600 }, (_, k) => (k % 3 === 2 ? 8.4 : 8.3))];
+    const native: TimedClip = {
+      clip: { ...clip, fpsNominal: 120 },
+      timing: clipTiming(clip, { dtMs }),
+    };
+    expect(native.timing.frameMs).toBe(8.3);
+    // Its rate is not the median's 120.5, nor lowered by a dropped frame.
+    expect(clipRate(native.timing)).toBeCloseTo(120, 6);
+    const dropped = dtMs.map((dt, k) => (k === 300 ? 16.7 : dt));
+    expect(clipRate(clipTiming(clip, { dtMs: dropped }))).toBeCloseTo(120, 1);
+    expect(clipRate(clipTiming(clip, { dtMs: [0] }))).toBeCloseTo(120, 6);
+    expect(nominalTiming(native.clip).frameMs).toBeCloseTo(8.333, 3);
+    expect(fastestClip([timed(1000, 151, 33.3), timed(1000, 301, 16.7), native])).toBe(native);
+    // Its lag of −40 ms: its first frame is of the world at 1040.
+    const start = 1040;
+    let world = start;
+    const forward = [1, 1, 1, 1].map(() => (world = stepFrom(native, world, 1)) - start);
+    [8.3, 16.6, 25, 33.3].forEach((ms, k) => {
+      expect(forward[k]).toBeCloseTo(ms + INTO_FRAME_MS, 6);
+    });
+    const back = [-1, -1].map(() => (world = stepFrom(native, world, -1)) - start);
+    expect(back[0]).toBeCloseTo(25 + INTO_FRAME_MS, 6);
+    expect(back[1]).toBeCloseTo(16.6 + INTO_FRAME_MS, 6);
   });
 
   it('goes a frame’s length where the clip has no frame', () => {

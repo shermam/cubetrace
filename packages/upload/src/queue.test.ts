@@ -943,6 +943,86 @@ describe('UploadQueue', () => {
     await queue.stop();
   });
 
+  it("keeps session.json back while a paired phone's clock sync is written into it every minute, its attempts going meanwhile, and sends it two minutes after the last write, or at the next start (N3)", async () => {
+    /** A session of eight attempts with a phone paired throughout, 12 minutes, as on 2026-12-31. */
+    const paired = async (): Promise<{ d: Device; queue: ReturnType<typeof queueOf> }> => {
+      const d = device();
+      const queue = queueOf(d);
+      await queue.start();
+      const begun = session(A, 1_790_000_000_000);
+      await record(d, begun, []);
+      queue.sessionSaved(begun);
+      await flush();
+      for (let minute = 1; minute <= 12; minute++) {
+        if (minute <= 8) {
+          const solve = attempt(A, minute);
+          await d.store.saveAttempt(solve);
+          queue.attemptSaved(solve);
+        }
+        // What the host writes once a minute while the phone's clock sync is converged.
+        const read = (await d.store.exportSession(A)).session;
+        const remote = {
+          offsetMs: -3127 + minute / 100,
+          driftPpm: 2,
+          rttMs: 31,
+          samples: 14,
+          residualP95Ms: 2,
+          since: 1_790_000_000_000,
+          converged: true,
+        };
+        const synced = {
+          ...read,
+          clock: {
+            ...read.clock,
+            cameras: {
+              'phone-rear': {
+                offsetMs: 0,
+                rttMs: 31,
+                driftPpm: 2,
+                clapperboardResidualMs: 0,
+                clapperboardSamples: 0,
+                remote,
+              },
+            },
+          },
+        };
+        await d.store.saveSession(synced);
+        queue.sessionSaved(synced);
+        await flush();
+        d.env.advance(60_000);
+        await flush();
+      }
+      // The eight attempts are in the bucket; the session's file is not, by design.
+      expect(putsOf(d, 'attempt.json')).toHaveLength(8);
+      expect(queue.view().counts.done).toBe(8);
+      expect(putsOf(d, 'session.json')).toEqual([]);
+      return { d, queue };
+    };
+
+    // The phone gone and the page left open: once, two minutes after the last write.
+    const open = await paired();
+    open.d.env.advance(SESSION_QUIET_MS - 60_000 - 1);
+    await flush();
+    expect(putsOf(open.d, 'session.json')).toEqual([]);
+    open.d.env.advance(1);
+    await flush();
+    expect(putsOf(open.d, 'session.json')).toEqual([`${A}/session.json 200`]);
+    await open.queue.stop();
+
+    // The page closed before that: at its next start, at once.
+    const closed = await paired();
+    await closed.queue.stop();
+    expect(putsOf(closed.d, 'session.json')).toEqual([]);
+    const next = queueOf(closed.d);
+    await next.start();
+    await flush();
+    expect(putsOf(closed.d, 'session.json')).toEqual([`${A}/session.json 200`]);
+    expect(closed.d.bucket.objects.get(key(A, 'session.json'))?.text).toBe(
+      recordJson((await closed.d.store.exportSession(A)).session),
+    );
+    await next.stop();
+  });
+
   it('with Wi-Fi only, waits off Wi-Fi, cuts off what was being sent, and goes on Wi-Fi', async () => {
     const d = device();
     await oneAttempt(d, 5000);

@@ -74,6 +74,21 @@ export function nominalTiming(clip: VideoClip): ClipTiming {
   };
 }
 
+/**
+ * The frame rate of a clip, from its frames' times: the mean of the intervals without the gaps a
+ * dropped frame leaves (over 1.5 times the median). The mean, since the file has the intervals to 0.1
+ * ms: at 120 fps they read 8.3 and 8.4, and their median says 120.5.
+ */
+export function clipRate({ times, frameMs }: ClipTiming): number {
+  const steady = times
+    .slice(1)
+    .map((time, k) => time - times[k])
+    .filter((dt) => dt > 0 && dt <= 1.5 * frameMs);
+  return steady.length === 0
+    ? 1000 / frameMs
+    : (1000 * steady.length) / steady.reduce((sum, dt) => sum + dt, 0);
+}
+
 function lastMs(timing: ClipTiming): number {
   return timing.times[timing.times.length - 1];
 }

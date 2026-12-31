@@ -206,7 +206,9 @@ cubetrace:cubetrace-data/users/` totals them, and `rclone copy cubetrace:cubetra
   from a Chrome tab at the app's address signs the installed app in too (`docs/ARCHITECTURE.md`,
   "Account").
 - An attempt uploads once its clips are saved, a second or two after it ends; `session.json` goes
-  again about two minutes after the session's last change, not with every attempt.
+  again about two minutes after the session's last change, not with every attempt; with a phone paired,
+  whose clock sync changes it every minute, about two minutes after the phone left (keep the page open), or
+  at the next start.
 - The day's quota, per account and UTC day: 15 GB and 3,000 files signed (6 GB and 1,200 before 2026-10-03), every signature counted. An
   attempt with its clips and its gyro file is six files (T3.7), so at most 500 attempts a day upload
   (300 with a paired phone's clips too, ten files each; fewer with `session.json`); past it, the
@@ -1451,3 +1453,33 @@ one Wi-Fi. The web Camera page closed on that phone: only one of the two can hav
   → Scan the QR code** with a new code (the first scan may download Google's scanner, and needs the network).
 - [ ] Twenty minutes of solves: the frames lost and the heat are in the events (`recording.minute`), so nothing to
   write but whether the phone is hot by hand, and any attempt without the phone's clips.
+
+## After N3 — the native camera by daylight
+
+The round that decides the `v0.6.0` tag. By day, the desk in plenty of light: the first native session was at
+night, with the exposure at its limit (8.23 ms, ISO 1600) and the focus hunting. The laptop as the host, on
+https://shermam.github.io/cubetrace/ once its footer reads `cubetrace 0.6.0 · <commit>`, with its two cameras on;
+the native app of the same version (Actions → Android → Run workflow on `main`, since a new version alone does not
+build one; then `adb install -r`), on both Moto g60s, each on its
+stand and its charger, signed in to the host's account; all on one Wi-Fi, and cubetrace closed in the phones'
+Chrome. Nothing to pull by hand: the frame rates, the drops, the temperatures and the transfers are in the events.
+
+- [ ] The two phones paired one after the other: `phone-rear` and `phone-rear-2`, each at about 120 fps in the
+  laptop's list, both clocks synced within half a minute. Neither goes back to "clock syncing…" during the session
+  unless the phone slept or lost the Wi-Fi: write when one does.
+- [ ] Lock, from the laptop: the cube held still where it is solved, then each phone's Focus set to Manual (Camera
+  settings → Cameras → Camera controls). The picture is sharp, and still sharp after ten solves; the phone does not
+  say "the camera does NOT hold its focus". Write each phone's answer.
+- [ ] The sync check of each camera, the phones' from the lines under their pictures. Write the lags and spreads:
+  the g60's was −40 ms ± 63 at night, and the spread stays that wide, since the check sees 30 pictures a second.
+- [ ] Thirty minutes paired, solving: every attempt gets the clips of all four cameras (eight). Write whether each
+  phone is hot by hand at the end, and any attempt without a phone's clips.
+- [ ] A fast cadence, within those: ten solves in a row, the next scramble begun at once. Write the most clips each
+  phone says are waiting, and how long after the tenth solve the last one is in (a 20 s solve took 13 s to come
+  with one phone).
+- [ ] The viewer, on three of those solves: the phones' tiles are upright (their files carry a turn of 180° when the
+  phone is mounted that way round) and in step with the laptop's and the 3D cube, at 1× and at 0.25×; their captions
+  say about 120 fps; `.` and `,` step by one of their frames, a small move of the hands each time. Write whether a
+  phone's tile stutters while it plays at 1×.
+- [ ] The session's file: Leave on both phones, and the page left open and online for three minutes more. The
+  coordinator then finds `session.json` in the bucket beside the attempts.
