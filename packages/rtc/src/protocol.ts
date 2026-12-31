@@ -1115,7 +1115,7 @@ function range(json: Json, key: string): ControlRange | null {
  * a later build may add one.
  */
 function controlValues(json: Json, key: string): ControlValues {
-  const values: Partial<Record<ControlName | 'mode', ControlValue | string>> = {};
+  const values: Partial<Record<ControlName | 'mode', unknown>> = {};
   for (const name of [...CONTROL_NAMES, 'mode'] as const) {
     const value = json[name];
     if (value === undefined) {
@@ -1124,7 +1124,7 @@ function controlValues(json: Json, key: string): ControlValues {
     if (!isControlValue(name, value)) {
       throw new ProtocolError(`${key}.${name} is not a value of ${name}, got ${show(value)}.`);
     }
-    values[name] = value as ControlValue | string;
+    values[name] = value;
   }
   return values as ControlValues;
 }
