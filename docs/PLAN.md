@@ -18,7 +18,7 @@ Status legend: ⬜ not started · 🟦 in progress (branch named) · 🟨 in rev
 | 3. Cloud | Firebase auth, session index, upload queue with signed URLs (R2 or GCS by configuration), budget alert, QA view across devices. | ✅ 0.3.0 (2026-10-02: T3.0–T3.6 merged and deployed; the tag from the GitHub UI on 2896591 or later). Follow-ups T3.6–T3.9 merged the same day (the installed app's sign-in, the cube's whole record, the 3D cube in the clip viewer, the diagnostics events), for 0.4.0 |
 | 4. Remote cameras | WebRTC pairing by QR, clock sync, remote cuts, clip transfer over the data channel. | ✅ 0.4.0 (2026-10-04: T4.0–T4.4, T4.2a and T4.2b merged and deployed; the tag from the GitHub UI on 16ad587). Open: #61 closes when a pairing stays converged for 20 minutes; the measured cells of `docs/DEVICES.md` |
 | 5. The rig's eyes and hands | The phone's picture at full size with its health, remote camera controls from the laptop, the host's capture latency measured per attempt, every phone's clips, the laptop's cameras more than one. | ✅ 0.5.0 (2026-10-15: T5.1–T5.3 on 10-09 and 10-15, T5.2a, T5.6 and T5.5 added from the first week's events and the owner's asks, T5.4; merged and deployed; the tag from the GitHub UI on c6e153b pending, v0.4.0's on 16ad587 too). Open: issue #67 until the "After T5" round; the cells of `docs/DEVICES.md` |
-| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | ✅ done 2026-12-31 (T6.1 #76, N1 #77, N2a #78, N2b #79, N3 #80); the `v0.6.0` tag after the owner's daylight round ("After N3") |
+| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | ✅ done 2026-12-31 (T6.1 #76, N1 #77, N2a #78, N2b #79, N3 #80); the `v0.6.0` tag after the owner's daylight round ("After N3"); N4 (the mode as a control, the heat) in progress |
 | 7. Community | consent flow, quotas, delete-my-data, community mode. | ⬜ |
 
 ## Phase 1 task board
@@ -3221,6 +3221,7 @@ USB webcam gives the laptop 60 since T5.5). A second g60 is on the owner's desk 
 | N2a | `android` + `functions`: sign-in with Google, one signing key for every build, and the phone's evidence into the cloud by itself: diagnostics events as the web app's and each recording's small files (CSV, report, frames files, the app's log) into the bucket through a new signed-upload function | N1 | ✅ 2026-12-31 (#78) |
 | N2b | `android`: a camera of the rig: pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N2a | ✅ 2026-12-31 (#79) |
 | N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2b | ✅ 2026-12-31 (#80) |
+| N4 | `android` + `rtc` + `web`: the capture mode (1080p120, 720p240, 60) switchable while paired, on the phone and from the host's panel as the other controls; the phone's temperature in `state` and on the host; the clips' lag when the check found no peak; the two-phone session's stalls read | N3 | 🟨 |
 
 Waves: T6.1 first (one agent); N0 by the owner meanwhile; N1 → N2a → N2b → N3, one agent at a time.
 
@@ -3693,6 +3694,86 @@ Android workflow by hand (Actions → Android → Run workflow on `main`), which
 say. Phase 6 is done but for the `v0.6.0` tag, the owner's after the daylight round; the native
 app's follow-ups (the transfer queue at a fast cadence, a Lock from the phone's own screen, the
 preview's 30 fps as the check's limit) wait for that round's evidence.
+
+### N4 — the mode as a control, the heat, and what the two-phone session showed
+
+**What the second session showed** (2026-12-31 18:23 to 18:54 UTC, session `3b2f2620`, by daylight:
+the host at 0.6.0 · 5b02871 with its two cameras, both Moto g60s with the native app at 4daa202,
+`phone-rear` = installation 9d7da10d and `phone-rear-2` = 5c1c2d04, 35 solves in 38 attempts; read
+from the events while the phones were still paired). Every cut was answered and every clip came: 70
+per phone, none failed, late or truncated; `phone-rear` transferred at 4.1 MB/s median (a solve clip
+in 6 s), `phone-rear-2` at 1.9 (median 9 s, the longest 41 s, with cuts answered up to 42 s after
+their window: at a fast cadence the two phones' transfers queue). The Wi-Fi's least round trip was
+5 to 7 ms by day (31 at night), its p50 still 60 to 140 and its p95 up to 1.6 s while the clips went;
+with N3's hold the fits were withdrawn 5 and 7 times in 30 minutes (14 in 12 at night), each for
+seconds, on spreads of 7 to 30 ms. The sync checks: `phone-rear` −30.0 ±43 (10 of 14), `phone-rear-2`
+−28.4 ±35 (10 of 11), laptop 54 ±24, laptop-2 −6.6 ±29; but both phones' checks found **no motion
+peak** (`motionPeakMs` null; −3.7 at night), so no phone clip got a `motionLagMs`, although every
+solve clip carries its own peak (0.4 to 1.9 ms, spread 55 to 59). The owner's Lock from the host was
+not tried (no `remote.controls`); `phone-rear-2` held its focus by itself (2.8 to 3.3 dioptres),
+`phone-rear` hunted (3 to 9.7); ISO 100 to 520, the light `ok`. **The heat**: on the charger in
+daylight, `phone-rear-2`'s battery went from 35.5 to 54.8 °C in 27 minutes, linearly, with Android's
+thermal status `none` throughout, so the host's line said `ok` the whole time; `phone-rear` sat at
+40 to 42.5. **The stall**: `phone-rear` dropped 204 frames in minutes 13 and 14 (18:36 to 18:38,
+118.7 fps) with the encoder's queue at 103 and 153 (12 otherwise) and smaller episodes in minutes 4
+and 5 (queue 53 and 29); `phone-rear-2` dropped 8 in minute 12 (queue 20) at the same time; the
+sensor-to-output p95 stayed under 92 ms. The night session's `session.json` (`6c1de904`) appeared
+in the bucket at the host's next start, as N3 said it would. The owner then asked for two things:
+to switch the phone from 120 to 240 fps while paired, and to do it from the host's panel as the
+other controls.
+
+Contract: (1) **The mode while paired** (`android`). The mode button works while the phone is a
+camera of the rig: a switch stops the rig's recording, reopens the camera in the new mode (the
+modes the HAL lists, as today: 1080p120, 720p240, the normal session's 60 when neither) and starts
+the rig's recording again by itself (`followRig`), the ring beginning a new take with the new
+format (it already does for a turn), the hello and the controls said again (they already are at a
+camera change); a cut whose window spans the switch keeps its longer part; `camera.off {why:
+"mode"}` and `camera.on` as today. The phone's screen says the mode as it does now. (2) **The mode
+as a control** (`rtc`, `web`, `android`). Additive within protocol version 1: `controls` gains
+`modes` (the list the phone offers: `[{id: "1080p120", width, height, fps}]`, at most 8) and
+`values.mode` (the current one's id); `set-controls` takes `values.mode`; the phone switches as (1)
+and answers `controls` with the new `values.mode` after the hello, or `controls-failed` for an id it
+does not offer or while a switch is under way. `@cubetrace/capture`'s vocabulary (`CameraControls`,
+`ControlValues`, `isControlValue`) takes `modes` and `mode` (a text of at most 32 characters) as
+optional, so that a web companion, which sends neither, is read as before; the host's remote
+controls panel (Cameras, T5.2) shows a **Mode** select when the phone reports `modes`, sends
+`set-controls` on a change, shows the phone's answer as it does for the others, and the watchdog
+(T5.2/T5.2a) leaves `mode` alone (a mode the phone reports is the truth; no drift of it). The session
+record's camera entry follows the hello (`settings.width`, `height`, `frameRate`), as it does when a
+phone's camera changes; the examples in `protocol-examples.ts` and the fixtures (`npm run fixtures`)
+carry the new fields, and both test suites read them. (3) **The heat** (`android`, `rtc`, `web`).
+`state` gains `batteryCelsius` (additive; null when unknown) and the phone's `thermal` says
+`throttled` from a battery at 45 °C or more even while Android's status is `none`; the host's
+status line of a phone (T5.1) shows the temperature and turns amber with `throttled`; the `rtc.clock`
+minute's `report` carries `batteryCelsius`; the phone's own screen shows the temperature in its
+status; the soak's report counts a battery over 45 °C as a thermal CHECK with the temperature said.
+(4) **The clips' lag without a check peak** (`web`). Find why both phones' checks found no motion
+peak by day (`motionPeakMs` null, −3.7 at night; the estimator in the sync check and `MAX_MOTION_FRAMES`
+at 30 fps are where to look) and give a native phone's solve clips a `motionLagMs` when the check
+has no peak, from the clip's own peak on the footing `docs/RTC.md` §12 describes (its frames are
+timed by the sensor, so the check's `offsetMs` is the reference); say the rule in `docs/DATA-MODEL.md`
+§7 and test it. (5) **The stall** (`android`). From the two recordings' CSVs once they are in the
+bucket (`users/<uid>/diagnostics/9d7da10d/soak-20261231-152312/` and
+`5c1c2d04/soak-20261231-152415/`; the coordinator copies them into the worktree's scratch), find
+what the encoder's queue of 153 at 18:36 to 18:38 coincided with (`writeMaxMs`, the read-backs, a
+transfer under way, a cut) and, if the sender's or the cutter's reads compete with the ring's
+writes, hold them back (a lower priority, a rate cap, or the ring's writes on their own thread); if
+the cause is not in the app, say so in the Outcome. (6) **Docs**: `docs/RTC.md` §1 (the three
+additive fields), §11 (the Mode control), §12; `docs/DATA-MODEL.md` §6 (`cameras` following a mode
+change), §7 (the lag rule); `android/README.md` (the mode while paired, the temperature);
+`docs/DEVICES.md` (the daylight numbers above: the lags, the transfers with two phones, the
+temperatures); `docs/DIAGNOSTICS.md`; `docs/CHANGELOG.md` (Unreleased); "After N4" in
+`docs/MANUAL-TESTS.md` (a switch to 720p240 from the phone and from the laptop mid-session, the
+clips at 240 in the viewer, the temperature on the laptop's line, a phone left off the charger for
+comparison). (7) **Tests**: JVM for the switch (the ring's takes across formats, the controls'
+answers), TypeScript for the vocabulary, the panel, the lag rule, the fixtures; CI green. (8)
+**Nothing else**: the protocol's version unchanged; no change to the records' shapes beyond the
+additive fields named; the convergence thresholds as N3 left them (the spreads that withdrew by day
+were real jitter of 7 to 30 ms).
+
+Acceptance: the owner switches a paired phone to 720p240 from its screen and the other from the
+laptop's panel, both keep sending clips, the viewer shows them at about 240 fps; the laptop's line
+shows each phone's temperature; CI green.
 
 ## Phase 7
 
