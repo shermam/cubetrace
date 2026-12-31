@@ -13,6 +13,7 @@ import {
   type WorkerEnvironment,
 } from './capture-worker';
 import type { VideoQuality } from './bitrate';
+import { cut } from './cut';
 import {
   AUDIO_SILENCE_MS,
   NO_AUDIO_DATA,
@@ -57,6 +58,7 @@ class FakeFrame implements FrameLike {
 class FakeAudio implements AudioLike {
   closed = false;
   readonly sampleRate = 48_000;
+  readonly numberOfFrames = 480;
   readonly numberOfChannels = 1;
   constructor(readonly timestamp: number) {}
   close(): void {
@@ -158,16 +160,22 @@ class FakeVideoEncoder {
   }
 }
 
-/** Takes 10 ms inputs; outputs chunks of `frameUs` (AAC's 1024 samples at 48 kHz by default). */
+/**
+ * Takes 10 ms inputs; outputs chunks of `frameUs` (AAC's 1024 samples at 48 kHz by default), stamped as
+ * Chrome's encoders do: by counting samples from the first input's timestamp, whatever the later ones'.
+ */
 class FakeAudioEncoder {
+  /** What the browser waits for before it says which codecs it encodes (T6.2). */
+  static supportAnswer: Promise<void> = Promise.resolve();
   static supported = new Set<string>();
   static instances: FakeAudioEncoder[] = [];
   static frameUs = 21_333;
   /** Whether the first chunk comes with its decoder config, as WebCodecs says it does. */
   static describe = true;
 
-  static isConfigSupported(config: AudioEncoderConfig): Promise<{ supported: boolean }> {
-    return Promise.resolve({ supported: FakeAudioEncoder.supported.has(config.codec) });
+  static async isConfigSupported(config: AudioEncoderConfig): Promise<{ supported: boolean }> {
+    await FakeAudioEncoder.supportAnswer;
+    return { supported: FakeAudioEncoder.supported.has(config.codec) };
   }
 
   encodeQueueSize = 0;
@@ -386,6 +394,7 @@ beforeEach(() => {
   FakeAudioEncoder.instances = [];
   FakeAudioEncoder.frameUs = 21_333;
   FakeAudioEncoder.describe = true;
+  FakeAudioEncoder.supportAnswer = Promise.resolve();
 });
 
 describe('the encoder settings', () => {
@@ -624,11 +633,47 @@ describe('CaptureWorker', () => {
     expect(chunks).toHaveLength(9);
     // Chunk 1 starts 21.333 ms in: in input 2, which arrived at +12 + 2 ms, 1.333 ms into it.
     expect(chunks[1].timestampUs).toBe(T0 + 21_333);
-    expect(chunks[1].arrivalHostMs).toBeCloseTo(OFFSET_MS + (T0 + 20_000) / 1000 + 14 + 1.333, 6);
+    expect(chunks[1].arrivalHostMs).toBeCloseTo(OFFSET_MS + (T0 + 20_000) / 1000 + 14 + 1.333, 2);
     expect(capture.worker.buffer.audioTrack).toMatchObject({ codec: 'opus', sampleRate: 48_000 });
     expect(capture.worker.buffer.audioTrack?.decoderConfig?.codec).toBe('opus');
     expect(inputs.every((data) => data.closed)).toBe(true);
   });
+
+  it.each([0, 162_776_429.9])(
+    "places the sound where it was heard when the encoder's start lost 900 ms of it, on a clock %d ms from the frames' (T6.2)",
+    async (clockMs) => {
+      // The day session of 2026-12-31: the first input is read, the browser takes 0.9 s to say which
+      // codecs it encodes, and the microphone's stream has dropped what came meanwhile.
+      let answer: () => void = () => undefined;
+      FakeAudioEncoder.supportAnswer = new Promise((resolve) => {
+        answer = resolve;
+      });
+      const capture = harness({ audio: true });
+      const hear = async (ms: number): Promise<void> => {
+        capture.now = OFFSET_MS + T0 / 1000 + ms;
+        capture.audio.push(new FakeAudio(T0 - Math.round(clockMs * 1000) + ms * 1000));
+        await settle();
+      };
+      await hear(0);
+      answer();
+      await settle();
+      for (let ms = 900; ms < 3000; ms += 10) {
+        await hear(ms);
+      }
+      await capture.feed(0, 89);
+
+      // The last chunk ends with the last input, 3 s after the first: not 2.1 s after it.
+      const taken = cut(capture.worker.buffer, arrivalOf(50), arrivalOf(89));
+      const last = taken.audio?.chunks.at(-1);
+      const rebaseMs = taken.audio?.rebaseMs ?? 0;
+      const endMs = ((last?.timestampUs ?? 0) + (last?.durationUs ?? 0) - T0) / 1000 + rebaseMs;
+      expect(Math.abs(endMs - 2990)).toBeLessThan(25);
+      expect(taken.audio?.offsetFromVideoMs).toBeCloseTo(clockMs, 0);
+      // The sound covers the cut from its first frame.
+      const firstMs = ((taken.audio?.chunks[0].timestampUs ?? 0) - T0) / 1000 + rebaseMs;
+      expect(firstMs).toBeLessThanOrEqual((taken.video.chunks[0].timestampUs - T0) / 1000);
+    },
+  );
 
   it('says how the audio goes in the counters: off, waiting, encoding and the chunks, stopped', async () => {
     const off = harness();

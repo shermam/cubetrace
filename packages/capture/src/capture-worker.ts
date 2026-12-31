@@ -16,6 +16,7 @@
 // asks for it during a solve, it measures each frame's motion as for a sync check and keeps it with
 // the buffer, so that the solve clip carries its motion to the window (motion-lag.ts).
 import { audioDecoderConfigFor, isAudioDecoderConfigComplete } from './audio-config';
+import { AudioTimeline } from './audio-timeline';
 import { videoBitrate, type VideoQuality } from './bitrate';
 import { cut, type Cut } from './cut';
 import type { FramingRect } from './framing';
@@ -134,6 +135,7 @@ export interface FrameLike {
 export interface AudioLike {
   readonly timestamp: number;
   readonly sampleRate: number;
+  readonly numberOfFrames: number;
   readonly numberOfChannels: number;
   close(): void;
 }
@@ -222,12 +224,6 @@ interface SeriesPoint {
   readonly changed: number;
 }
 
-/** An audio input's timestamp and arrival, kept until the chunks that start in it are out. */
-interface AudioArrival {
-  readonly timestampUs: number;
-  readonly arrivalHostMs: number;
-}
-
 type VideoEncoderLike = EncoderLike<FrameLike, VideoEncoderConfig>;
 type AudioEncoderLike = EncoderLike<AudioLike, AudioEncoderConfig>;
 
@@ -281,7 +277,8 @@ export class CaptureWorker {
   #audioConfig: AudioEncoderConfig | undefined;
   #audioOff = false;
   #audioCodec: string | null = null;
-  #audioArrivals: AudioArrival[] = [];
+  /** When the encoder's chunks were heard, by the inputs their samples came from (T6.2). */
+  #audioTimeline: AudioTimeline | undefined;
   /** Whether the window gave an audio stream to record. */
   #audioAsked = false;
   /** `AudioData` read from the microphone, and chunks out of its encoder, since the start. */
@@ -992,7 +989,7 @@ export class CaptureWorker {
     if (encoder === undefined || encoder.state !== 'configured' || !this.#live()) {
       return;
     }
-    this.#audioArrivals.push({ timestampUs: data.timestamp, arrivalHostMs });
+    this.#audioTimeline?.input(data.timestamp, data.numberOfFrames, arrivalHostMs);
     try {
       encoder.encode(data);
     } catch (error: unknown) {
@@ -1031,6 +1028,7 @@ export class CaptureWorker {
       encoder.configure(config);
       this.#audioEncoder = encoder;
       this.#audioConfig = config;
+      this.#audioTimeline = new AudioTimeline(sampleRate);
       this.#audioCodec = codec;
       this.#buffer.setAudioTrack({ codec, sampleRate, numberOfChannels });
       return true;
@@ -1045,13 +1043,16 @@ export class CaptureWorker {
   #onAudioChunk(chunk: ChunkLike, metadata: EncodedAudioChunkMetadata | undefined): void {
     this.#describeAudio(metadata?.decoderConfig);
     this.#audioChunks += 1;
+    const durationUs = chunk.duration ?? 0;
+    // Not the chunk's own timestamp: the encoder counts samples, and knows of no gap (T6.2).
+    const placed = this.#audioTimeline?.place(chunk.timestamp, durationUs) ?? null;
     this.#buffer.push({
       kind: 'audio',
       type: chunk.type,
-      timestampUs: chunk.timestamp,
-      durationUs: chunk.duration ?? 0,
+      timestampUs: placed?.timestampUs ?? chunk.timestamp,
+      durationUs,
       byteLength: chunk.byteLength,
-      arrivalHostMs: this.#audioArrival(chunk.timestamp),
+      arrivalHostMs: placed?.arrivalHostMs ?? this.#env.now(),
       data: copyOut(chunk),
     });
   }
@@ -1081,25 +1082,6 @@ export class CaptureWorker {
     if (described !== undefined) {
       this.#buffer.setAudioDecoderConfig(described);
     }
-  }
-
-  /**
-   * The arrival of an audio chunk's first sample: the arrival of the input it starts in, plus its
-   * offset in that input. Inputs before that one are forgotten; that one is kept, since the next
-   * chunk may start in it too.
-   */
-  #audioArrival(timestampUs: number): number {
-    const inputs = this.#audioArrivals;
-    let index = -1;
-    while (index + 1 < inputs.length && inputs[index + 1].timestampUs <= timestampUs) {
-      index += 1;
-    }
-    if (index < 0) {
-      return this.#env.now();
-    }
-    const input = inputs[index];
-    inputs.splice(0, index);
-    return input.arrivalHostMs + (timestampUs - input.timestampUs) / 1000;
   }
 
   /** Audio stops; video goes on. The audio already encoded stays in the buffer. */
