@@ -435,7 +435,7 @@ hot from 45 °C, on its screen and on the host's line. The hot one dropped no mo
 move (p95 84 to 86 ms from the sensor to the encoder's output); it lost 27% of its charge in those 30 minutes though it was
 on its charger, which the other did not.
 
-**The storage stops now and then.** The other g60's writes into the ring waited 0.7 to 1.7 s four times in the first 14
+**The storage stops now and then.** The other g60's writes into the ring waited 0.7 to 1.7 s five times in the first 14
 minutes, around the copying of the clips, which until N4 cost it 208 frames (`android/README.md`, "The frames lost while
 paired").
 

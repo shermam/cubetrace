@@ -253,7 +253,7 @@ sensor to output, the more room.
 
 In the first session with two phones (2026-12-31, by daylight) one of them lost 208 frames in 96 minutes, all in
 minutes 4, 13 and 14, its encoder's queue at up to 153 frames where 10 to 12 is usual. **The storage did it, through a
-lock of the app's.** Its CSV has a write into the ring that took long in each second where the queue grew:
+lock of the app's.** Its CSV has a long write into the ring wherever the queue grew; where frames were lost:
 
 | Second | `writeMaxMs` | `queueMax`, then and the second after | `readBacks` (30 usual) | Frames lost |
 |---|---|---|---|---|
