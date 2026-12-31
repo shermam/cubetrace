@@ -18,7 +18,7 @@ Status legend: ⬜ not started · 🟦 in progress (branch named) · 🟨 in rev
 | 3. Cloud | Firebase auth, session index, upload queue with signed URLs (R2 or GCS by configuration), budget alert, QA view across devices. | ✅ 0.3.0 (2026-10-02: T3.0–T3.6 merged and deployed; the tag from the GitHub UI on 2896591 or later). Follow-ups T3.6–T3.9 merged the same day (the installed app's sign-in, the cube's whole record, the 3D cube in the clip viewer, the diagnostics events), for 0.4.0 |
 | 4. Remote cameras | WebRTC pairing by QR, clock sync, remote cuts, clip transfer over the data channel. | ✅ 0.4.0 (2026-10-04: T4.0–T4.4, T4.2a and T4.2b merged and deployed; the tag from the GitHub UI on 16ad587). Open: #61 closes when a pairing stays converged for 20 minutes; the measured cells of `docs/DEVICES.md` |
 | 5. The rig's eyes and hands | The phone's picture at full size with its health, remote camera controls from the laptop, the host's capture latency measured per attempt, every phone's clips, the laptop's cameras more than one. | ✅ 0.5.0 (2026-10-15: T5.1–T5.3 on 10-09 and 10-15, T5.2a, T5.6 and T5.5 added from the first week's events and the owner's asks, T5.4; merged and deployed; the tag from the GitHub UI on c6e153b pending, v0.4.0's on 16ad587 too). Open: issue #67 until the "After T5" round; the cells of `docs/DEVICES.md` |
-| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | 🟦 T6.1 merged 2026-12-30; N1 merged 2026-12-31 (#77); N2a in progress |
+| 6. All the eyes at once | the clip viewer as a grid played as one (T6.1); a native Android camera app for the Moto g60's 120 fps: pair, clock, record, cut, send (N0 to N3). | 🟦 T6.1 merged 2026-12-30; N1 and N2a merged 2026-12-31 (#77, #78); N2b next |
 | 7. Community | consent flow, quotas, delete-my-data, community mode. | ⬜ |
 
 ## Phase 1 task board
@@ -3218,7 +3218,7 @@ USB webcam gives the laptop 60 since T5.5). A second g60 is on the owner's desk 
 | T6.1 | `web`: the clip viewer as a grid played as one: two segment buttons, every camera's clip of the segment in a grid, one transport (play, pause, scrub, step, speed, the sound of one tile), the attempt's clock as the master, the cube following it | T5.5 | ✅ 2026-12-30 (#76) |
 | N0 | the Moto g60's Camera2 capabilities, read with `adb shell dumpsys media.camera` by the owner: the high-speed configurations, the normal fps ranges and the timestamp source, into `docs/DEVICES.md` | — | ✅ 2026-12-30 (the owner's dump: 1080p at 120 and 720p at 240 listed, timestamps REALTIME) |
 | N1 | `android`: the capture alone: preview, recording at the camera's best fps with every frame's time, MP4 and frames files on the phone, the soak test and its report | N0 | ✅ 2026-12-31 (#77) |
-| N2a | `android` + `functions`: sign-in with Google, one signing key for every build, and the phone's evidence into the cloud by itself: diagnostics events as the web app's and each recording's small files (CSV, report, frames files, the app's log) into the bucket through a new signed-upload function | N1 | 🟨 |
+| N2a | `android` + `functions`: sign-in with Google, one signing key for every build, and the phone's evidence into the cloud by itself: diagnostics events as the web app's and each recording's small files (CSV, report, frames files, the app's log) into the bucket through a new signed-upload function | N1 | ✅ 2026-12-31 (#78) |
 | N2b | `android`: a camera of the rig: pairing, the data channel, the clock answers, state and thumbnails, cuts and clip transfer, the sync check's frames, the label; the host's small changes if any | N2a | ⬜ |
 | N3 | the host with a 120 fps camera (the sync check's bounds, `docs/DEVICES.md`'s cells, "After N3" in `docs/MANUAL-TESTS.md`), the desk rig with two phones, `0.6.0` | T6.1, N2b | ⬜ |
 
@@ -3504,6 +3504,32 @@ round report lists the phone's events (`app.start`, `account.signin`, `camera.on
 holds the recording's report, CSV, frames file and log under `users/<uid>/diagnostics/`, without
 the owner pulling anything; a second APK installs over the first without an uninstall; CI green and
 `firebase.yml` deployed the function.
+
+**Outcome (2026-12-31, #78).** As contracted, with these choices and deviations. Versions: Firebase
+BoM 34.19.0 (auth 24.2.0, firestore 26.6.0, functions 22.1.1), Credential Manager 1.6.0, googleid
+1.2.0, the Google services plugin 4.6.0; Firebase 35 and googleid 1.2.1 resolve but are compiled with
+Kotlin 2.4, whose metadata the built-in Kotlin of AGP 9.5.3 (2.2) does not read. The sign-in is the
+button's sheet alone (`GetSignInWithGoogleOption`); Sign in and Sign out rest while a recording runs
+(the sheet opens over the app, and leaving it ends the recording); the device name has its preference
+and its default, no field on screen yet. `ACCESS_NETWORK_STATE` added, for the sending to resume when
+the network returns; `recording.minute` also for the unfinished last minute, with a `seconds` fact;
+`latencyP50Ms` and `latencyP95Ms` are the per-second medians of the latency from the sensor's
+timestamp to the encoder's output. The round report keeps the native app's events out of the web
+checklists (its `app.start` would tick "installed from Chrome") and knows the device by its `sdk`,
+`batch` or `folder` facts or by the kinds only it writes; a window holding only its `error.app` still
+reads as a web phone. After the independent review, beyond the contract: a refusal that Google's
+provider reports as a cancellation (the likeliest first failure: a fingerprint not registered) is said
+on screen and in the log; the sending resumes when the screen comes back, since a network the system
+blocked meanwhile is not a new one and no callback announces it; a folder whose PUTs keep failing is
+reported and skipped rather than blocking the newer ones, while a refusal of the function or a network
+failure still stops the sweep; and the recordings an earlier start left unfinished (a crash) are queued
+at the next start with the log of the start that made them (`core/Orphans.kt`, a pure function), which
+also sends the recordings of a build without an account once one has it. Verified in CI with a made-up
+key and config in a temporary commit (squashed away): the plugin's resource is generated and the APK's
+certificate is the key's. Not yet verified, the owner's first run: Credential Manager on the g60 under
+the registered fingerprint, the Firestore writes against the live rules, `signDiagnosticUpload`
+deployed and called, the PUT to the signed URL. The sending lasts only as long as the process does (no
+WorkManager): the app stays open after Stop until the line says the files are there.
 
 ### N2b — `android`: a camera of the rig
 
